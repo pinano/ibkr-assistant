@@ -1,3 +1,7 @@
+## v2026.09.28 (2026-09-28)
+
+- Update instruction for next ib-gateway (33f067c)
+
 ## v2026.09.15 (2026-09-15)
 
 - feat: add market data status tracking, nullable option metrics, and Black-Scholes fallback (72a051b)
