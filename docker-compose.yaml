@@ -1,7 +1,14 @@
 services:
 
   ibkr-gateway:
-    image: gnzsnz/ib-gateway:stable
+    # PINNED 2026-09-28: do NOT bump to 10.50+ until the code handles $LEDGER- tags.
+    # Gateway 10.50 enables "Prepend $LEDGER- prefix to per-currency account values"
+    # by default on clean installs, which renames 25 accountValues tags
+    # (CashBalance, UnrealizedPnL, StockMarketValue, RealizedPnL,
+    #  TotalCashBalance, NetLiquidationByCurrency, ...). src/api/routes/account.py
+    # reads the old unprefixed names, so /nav silently returns 0 for those fields.
+    # Reverting to :stable breaks /nav again. Fix the code first, then upgrade.
+    image: gnzsnz/ib-gateway:10.45.1j
     restart: always
     container_name: ${PROJECT_NAME}-gateway
     deploy:
