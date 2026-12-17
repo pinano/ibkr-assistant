@@ -66,9 +66,12 @@ def build_underlying(symbol: str, exchange: str, currency: str) -> str:
 def get_val(tag: str, currency: str | None, account_values: list, default: str = "0", fallback_to_base: bool = True) -> str:
     """
     Mirror of the get_val() inner function inside get_summary().
-    Searches account_values list for matching tag+currency.
+    Searches account_values list for matching tag+currency, supporting
+    IB Gateway 10.50+ '$LEDGER-' prefixed tags.
     """
     matches = [x for x in account_values if x['tag'] == tag]
+    if not matches:
+        matches = [x for x in account_values if x['tag'] == f"$LEDGER-{tag}"]
     if not matches:
         return default
 
@@ -226,4 +229,30 @@ class TestGetVal:
         assert get_val('CashBalance', 'CHF', av, fallback_to_base=False) == '0'
         assert get_val('CashBalance', 'SEK', av, fallback_to_base=False) == '0'
         assert get_val('CashBalance', 'EUR', av, fallback_to_base=False) == '727.77'
+
+    def test_ledger_prefixed_tags_gateway_1050(self):
+        """IB Gateway 10.50+ prepends '$LEDGER-' to per-currency account value tags."""
+        av = [
+            self._av('$LEDGER-NetLiquidationByCurrency', 'BASE', '125000.50'),
+            self._av('$LEDGER-TotalCashBalance', 'BASE', '15000.00'),
+            self._av('$LEDGER-CashBalance', 'EUR', '10000.00'),
+            self._av('$LEDGER-CashBalance', 'USD', '5400.00'),
+            self._av('$LEDGER-UnrealizedPnL', 'BASE', '1234.56'),
+            self._av('$LEDGER-RealizedPnL', 'BASE', '789.01'),
+            self._av('$LEDGER-StockMarketValue', 'BASE', '110000.50'),
+        ]
+        assert get_val('NetLiquidationByCurrency', 'BASE', av) == '125000.50'
+        assert get_val('TotalCashBalance', 'BASE', av) == '15000.00'
+        assert get_val('CashBalance', 'EUR', av, fallback_to_base=False) == '10000.00'
+        assert get_val('CashBalance', 'CHF', av, fallback_to_base=False) == '0'
+        assert get_val('UnrealizedPnL', 'BASE', av) == '1234.56'
+        assert get_val('RealizedPnL', 'BASE', av) == '789.01'
+        assert get_val('StockMarketValue', 'BASE', av) == '110000.50'
+
+    def test_unprefixed_tag_takes_precedence_over_ledger_prefix(self):
+        av = [
+            self._av('CashBalance', 'EUR', '100.00'),
+            self._av('$LEDGER-CashBalance', 'EUR', '200.00'),
+        ]
+        assert get_val('CashBalance', 'EUR', av, fallback_to_base=False) == '100.00'
 

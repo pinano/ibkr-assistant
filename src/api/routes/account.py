@@ -26,7 +26,10 @@ async def get_summary():
     v = client.accountValues()
 
     def get_val(tag, currency=None, default="0", fallback_to_base=True):
+        # IB Gateway 10.50+ prepends '$LEDGER-' to per-currency account value tags
         matches = [x for x in v if x.tag == tag]
+        if not matches:
+            matches = [x for x in v if x.tag == f"$LEDGER-{tag}"]
         if not matches:
             return default
 
@@ -46,10 +49,10 @@ async def get_summary():
         return default
 
     net_liq_obj = next(
-        (x for x in v if x.tag == 'NetLiquidation' and x.currency != 'BASE'),
+        (x for x in v if x.tag in ('NetLiquidation', '$LEDGER-NetLiquidation') and x.currency != 'BASE'),
         None)
     if not net_liq_obj:
-        net_liq_obj = next((x for x in v if x.tag == 'NetLiquidation'), None)
+        net_liq_obj = next((x for x in v if x.tag in ('NetLiquidation', '$LEDGER-NetLiquidation')), None)
 
     base_curr = net_liq_obj.currency if net_liq_obj else "Unknown"
 
@@ -177,8 +180,10 @@ async def get_positions():
              response_model=List[CurrencyItem], dependencies=[Depends(verify_key)])
 async def get_currencies():
     client = await get_ib()
-    return [
-        CurrencyItem(currency=v.currency, amount=float(v.value))
-        for v in client.accountValues()
-        if v.tag == 'CashBalance' and v.currency != 'BASE'
-    ]
+    seen = set()
+    items = []
+    for v in client.accountValues():
+        if v.tag in ('CashBalance', '$LEDGER-CashBalance') and v.currency != 'BASE' and v.currency not in seen:
+            seen.add(v.currency)
+            items.append(CurrencyItem(currency=v.currency, amount=float(v.value)))
+    return items
