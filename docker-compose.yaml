@@ -79,7 +79,7 @@ services:
 
   ibkr-api:
     build: .
-    image: ${PROJECT_NAME}-app:latest
+    image: ${PROJECT_NAME}-app:${APP_TAG:-latest}
     restart: always
     container_name: ${PROJECT_NAME}-api
     user: "${USER_ID}:${GROUP_ID}"
@@ -122,7 +122,7 @@ services:
 
   ibkr-bot:
     build: .
-    image: ${PROJECT_NAME}-app:latest
+    image: ${PROJECT_NAME}-app:${APP_TAG:-latest}
     restart: always
     container_name: ${PROJECT_NAME}-bot
     user: "${USER_ID}:${GROUP_ID}"

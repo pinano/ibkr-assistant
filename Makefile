@@ -41,6 +41,11 @@ endif
 # Base Docker Compose command
 COMPOSE := docker compose -f docker-compose.yaml
 
+# Versioned local image tag (v<VERSION>-<git-sha>) for deterministic
+# rollbacks. Persisted to .env as APP_TAG by the rebuild targets —
+# no floating :latest (same convention as the traefik stack).
+IMAGE_TAG := v$(shell cat VERSION 2>/dev/null || date +%Y.%m.%d)$(shell s=$$(git rev-parse --short HEAD 2>/dev/null); [ -n "$$s" ] && printf '%s' "-$$s")
+
 # Default tail for logs (can be overridden with tail=N)
 tail ?= all
 
@@ -167,8 +172,13 @@ endif
 ## Rebuilds image(s) using Docker cache and recreates container(s).
 ## - All services: make rebuild
 ## - Specific service: make rebuild ibkr-api
+## Every build is tagged v<VERSION>-<git-sha> and persisted to .env as
+## APP_TAG — rollback by setting the previous tag there and 'make restart'.
 .PHONY: rebuild
-rebuild: ## Rebuild services using cache (usage: make rebuild [service])
+rebuild: ## Rebuild services with a versioned tag v<VERSION>-<sha> (usage: make rebuild [service])
+	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
+	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
+	@chmod 600 .env 2>/dev/null || true
 ifneq ($(strip $(SERVICE_ARGS)),)
 	@echo "Rebuilding service(s): $(SERVICE_ARGS)..."
 	$(COMPOSE) build $(SERVICE_ARGS)
@@ -187,8 +197,12 @@ endif
 ## Rebuilds image(s) from scratch (bypassing cache) and recreates container(s).
 ## - All services: make rebuild-clean
 ## - Specific service: make rebuild-clean ibkr-api
+## Like 'rebuild', it persists the versioned tag as APP_TAG in .env.
 .PHONY: rebuild-clean
-rebuild-clean: ## Rebuild services bypassing cache (usage: make rebuild-clean [service])
+rebuild-clean: ## Rebuild services bypassing cache with a versioned tag (usage: make rebuild-clean [service])
+	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
+	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
+	@chmod 600 .env 2>/dev/null || true
 ifneq ($(strip $(SERVICE_ARGS)),)
 	@echo "Rebuilding clean service(s): $(SERVICE_ARGS)..."
 	$(COMPOSE) build --no-cache $(SERVICE_ARGS)
