@@ -38,7 +38,7 @@ services:
         max-size: "10m"
         max-file: "3"
     networks:
-      - ibkr
+      - app
 
   ibkr-db:
     image: mariadb:12.3.2
@@ -75,7 +75,7 @@ services:
         max-size: "10m"
         max-file: "3"
     networks:
-      - ibkr
+      - app
 
   ibkr-api:
     build: .
@@ -106,14 +106,13 @@ services:
       ibkr-gateway:
         condition: service_healthy
     networks:
-      - traefik
-      - ibkr
+      - app
     volumes:
       - ./src:/app/src
       - /etc/localtime:/etc/localtime:ro
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=traefik"
+      - "traefik.docker.network=${PROJECT_NAME}_app"
       - "traefik.http.services.${PROJECT_NAME}-api.loadbalancer.server.port=8000"
     logging:
       driver: "json-file"
@@ -176,10 +175,9 @@ services:
         max-size: "10m"
         max-file: "3"
     networks:
-      - ibkr
+      - app
 
 networks:
-  traefik:
-    external: true
-  ibkr:
+  app:
     driver: bridge
+    name: ${PROJECT_NAME}_app
