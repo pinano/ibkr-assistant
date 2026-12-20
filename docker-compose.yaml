@@ -41,7 +41,7 @@ services:
       - app
 
   ibkr-db:
-    image: mariadb:12.3.2
+    image: mariadb:12.3.4
     restart: always
     container_name: ${PROJECT_NAME}-db
     command: --default-time-zone=${TZ}
