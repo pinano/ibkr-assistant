@@ -1079,8 +1079,13 @@ async def get_option_chain_quotes(
     try:
         qualified_options = await client.qualifyContractsAsync(*contracts_to_qualify)
     except Exception as e:
+        # Unqualified contracts carry conId=0 and would be filtered out
+        # silently below, returning an empty chain with HTTP 200. Fail
+        # loudly so callers can distinguish "no strikes" from "gateway down".
         logger.error(f"Error qualifying option contracts: {e}")
-        qualified_options = contracts_to_qualify
+        raise HTTPException(
+            status_code=503,
+            detail="Could not qualify option contracts (IBKR Gateway issue)")
 
     valid_contracts = [c for c in qualified_options if c and getattr(c, 'conId', 0)]
 
