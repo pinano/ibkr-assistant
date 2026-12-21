@@ -183,6 +183,15 @@ async def check_token_expiry():
         logger.error(f"Error checking token expiry: {e}")
 
 
+def _expiry_label(entry: dict) -> str:
+    """Readable option label: EU localSymbols ("C HMI  20270115 1400 M") are
+    unreadable, so prefer underlying + strike + right."""
+    underlying = entry.get("underlying")
+    if underlying:
+        return f"{underlying} {entry.get('strike'):g} {entry.get('right')}"
+    return str(entry.get("symbol") or "").replace(" ", "")
+
+
 async def check_option_expiries():
     """Daily check: warn about short options approaching expiry.
 
@@ -215,7 +224,7 @@ async def check_option_expiries():
                 ]]
                 for e in due:
                     rows.append([
-                        cell(str(e["symbol"]).replace(" ", "")),
+                        cell(_expiry_label(e)),
                         cell(f"{e['qty']:+.0f}", align="right"),
                         cell(f"{e['dte']} day(s)", align="right"),
                     ])
@@ -229,7 +238,7 @@ async def check_option_expiries():
                 ]]
                 for e in pin:
                     rows.append([
-                        cell(str(e["symbol"]).replace(" ", "")),
+                        cell(_expiry_label(e)),
                         cell(f"{e['distance_pct'] * 100:.1f}%", align="right"),
                     ])
                 blocks.append(block_heading("🏁 Pin Risk — spot near strike"))

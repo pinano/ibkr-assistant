@@ -428,6 +428,14 @@ def test_portfolio_greeks_endpoint(client, monkeypatch):
     fake._positions = [
         _opt_contract(910001, "PORTA 20270115 100 C", 2, "20270115", 100.0, "C"),
         _opt_contract(910002, "PORTB 20270219 90 P", -1, "20270219", 90.0, "P"),
+        # European localSymbols start with the right ("C HMI  20270115 1400 M");
+        # grouping must use contract.symbol, not the localSymbol prefix.
+        SimpleNamespace(
+            contract=SimpleNamespace(
+                secType="OPT", conId=910003, localSymbol="C HMI  20270115 1400 M",
+                symbol="RMS", lastTradeDateOrContractMonth="20270115",
+                strike=1400.0, right="C", currency="EUR", exchange="EUREX"),
+            position=-1, avgCost=10.0),
     ]
     monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(fake))
     with SessionLocal() as db:
@@ -440,8 +448,34 @@ def test_portfolio_greeks_endpoint(client, monkeypatch):
     assert r.status_code == 200
     body = r.json()
     assert body["totals"]["delta"] == pytest.approx(1.0)
-    assert body["options_without_data"] == ["PORTB 20270219 90 P"]
+    assert body["options_without_data"] == ["C HMI  20270115 1400 M", "PORTB 20270219 90 P"]
     assert [g["underlying"] for g in body["by_underlying"]] == ["PORTA"]
+
+
+def test_portfolio_greeks_groups_europeans_by_contract_symbol(client, monkeypatch):
+    """EU options with C/P-prefixed localSymbols must not group as "C"/"P"."""
+    fake = FakeIB()
+    fake._positions = [
+        SimpleNamespace(
+            contract=SimpleNamespace(
+                secType="OPT", conId=910004, localSymbol="C HMI  20270115 1400 M",
+                symbol="RMS", lastTradeDateOrContractMonth="20270115",
+                strike=1400.0, right="C", currency="EUR", exchange="EUREX"),
+            position=-1, avgCost=10.0),
+    ]
+    monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(fake))
+    with SessionLocal() as db:
+        db.add(OptionSnapshot(symbol="RMS 20270115 C 1400", conId=910004,
+                              delta=0.2, updated_at=datetime.now()))
+        db.commit()
+
+    r = client.get("/options/portfolio-greeks", headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert [g["underlying"] for g in body["by_underlying"]] == ["RMS"]
+    assert body["by_underlying"][0]["contracts"] == -1
+    assert body["totals"]["delta"] == pytest.approx(-0.2)  # short call -> negative delta
+    assert body["options_without_data"] == []
 
 
 def test_select_expiry_warnings_due_and_pin():

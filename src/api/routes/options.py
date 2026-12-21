@@ -1372,6 +1372,9 @@ async def get_portfolio_greeks(db: Session = Depends(get_db)):
             "conId": c.conId,
             "secType": c.secType,
             "symbol": c.localSymbol,
+            # Underlying symbol: never derived from localSymbol — European
+            # localSymbols start with the C/P right ("C HMI  20270115 1400 M").
+            "underlying": c.symbol,
             "qty": p.position,
         })
         con_ids.append(c.conId)
@@ -1411,6 +1414,7 @@ async def get_expiry_warnings(db: Session = Depends(get_db), days: str = "7,3,1"
         shorts.append({
             "conId": c.conId,
             "symbol": c.localSymbol,
+            "underlying": c.symbol,
             "qty": p.position,
             "expiry": c.lastTradeDateOrContractMonth,
             "strike": c.strike,
