@@ -43,6 +43,8 @@ from src.models import (
     OptionQuoteItem,
     StrikeChainRow,
     OptionChainQuotesResponse,
+    PortfolioGreeks,
+    ExpiryWarnings,
 )
 
 logger = logging.getLogger("ibkr-api")
@@ -1229,4 +1231,210 @@ async def get_option_chain_quotes(
         market_data_status=chain_status,
         strikes=strike_rows
     )
+
+
+# ---------------------------------------------------------------------------
+# Portfolio-level aggregation (pure logic, covered by test_api_routes.py)
+# ---------------------------------------------------------------------------
+
+_GREEK_FIELDS = ("delta", "gamma", "theta", "vega")
+
+
+def _new_greek_totals():
+    return {g: 0.0 for g in _GREEK_FIELDS}
+
+
+def aggregate_portfolio_greeks(positions, snaps_by_con_id):
+    """Aggregate cached greeks over open option positions, signed by position.
+
+    Args:
+        positions: iterable of dicts shaped like PositionItem.model_dump().
+            Only OPT entries with a non-zero qty are counted. Each greek
+            contributes qty * value, so short positions get the correct
+            negative sign automatically (short put -> positive delta, etc.).
+        snaps_by_con_id: mapping conId -> dict with optional delta/gamma/
+            theta/vega values (latest OptionSnapshot row per conId).
+
+    Returns:
+        Dict shaped like the PortfolioGreeks response model. A position whose
+        snapshot has no delta at all is excluded from the math and listed in
+        options_without_data; individually missing greeks count as 0.0.
+    """
+    groups = {}
+    totals = _new_greek_totals()
+    missing = []
+    for pos in positions:
+        if pos.get("secType") != "OPT" or not pos.get("qty"):
+            continue
+        snap = snaps_by_con_id.get(pos.get("conId"))
+        if snap is None or snap.get("delta") is None:
+            missing.append(str(pos.get("symbol") or pos.get("conId") or "?"))
+            continue
+        qty = float(pos["qty"])
+        und = pos.get("underlying") or (pos.get("symbol") or "?").split(" ")[0]
+        group = groups.setdefault(und, {
+            "underlying": und,
+            "contracts": 0,
+            **_new_greek_totals(),
+        })
+        group["contracts"] += int(qty)
+        for g in _GREEK_FIELDS:
+            val = snap.get(g)
+            group[g] += qty * (float(val) if val is not None else 0.0)
+    for group in groups.values():
+        for g in _GREEK_FIELDS:
+            totals[g] += group[g]
+    return {
+        "totals": totals,
+        "by_underlying": sorted(groups.values(), key=lambda x: x["underlying"]),
+        "options_without_data": sorted(missing),
+    }
+
+
+def select_expiry_warnings(positions, price_by_con_id, today,
+                           alert_days=(7, 3, 1), pin_window_days=5,
+                           pin_threshold_pct=0.01):
+    """Split short option positions into expiry-due and pin-risk warnings.
+
+    Args:
+        positions: iterable of dicts with conId/symbol/qty/expiry/strike/
+            right keys. Only short positions (negative qty) are considered:
+            assignment risk is a short-option concern.
+        price_by_con_id: mapping conId -> cached underlying spot price. EU
+            options usually have no spot feed (Error 354), so pin risk is
+            only computed when a price is actually available.
+        today: datetime.date reference for the DTE math.
+        alert_days: DTE values that trigger an expiry reminder.
+        pin_window_days: max DTE for pin-risk eligibility.
+        pin_threshold_pct: max relative |spot - strike| distance to flag.
+
+    Returns:
+        (due, pin) tuple of entry dicts, sorted by DTE and by strike
+        distance respectively. Invalid or past expiries are skipped.
+    """
+    wanted = {int(d) for d in alert_days}
+    due, pin = [], []
+    for pos in positions:
+        if float(pos.get("qty") or 0.0) >= 0:
+            continue  # shorts only: assignment risk
+        expiry = str(pos.get("expiry") or "").replace("-", "")
+        if len(expiry) != 8 or not expiry.isdigit():
+            continue
+        try:
+            exp_date = datetime.strptime(expiry, "%Y%m%d").date()
+        except ValueError:
+            continue
+        dte = (exp_date - today).days
+        if dte < 0:
+            continue
+        entry = {
+            "underlying": pos.get("underlying"),
+            "symbol": pos.get("symbol") or "",
+            "expiry": expiry,
+            "dte": dte,
+            "strike": float(pos.get("strike") or 0.0),
+            "right": pos.get("right"),
+            "qty": float(pos.get("qty") or 0.0),
+        }
+        if dte in wanted:
+            due.append(entry)
+        spot = price_by_con_id.get(pos.get("conId"))
+        if dte <= pin_window_days and spot and entry["strike"] > 0:
+            distance = abs(float(spot) - entry["strike"]) / float(spot)
+            if distance <= pin_threshold_pct:
+                entry["underlying_price"] = float(spot)
+                entry["distance_pct"] = distance
+                pin.append(entry)
+    due.sort(key=lambda e: (e["dte"], e["symbol"]))
+    pin.sort(key=lambda e: (e["distance_pct"], e["symbol"]))
+    return due, pin
+
+
+@router.get("/options/portfolio-greeks",
+            response_model=PortfolioGreeks,
+            dependencies=[Depends(verify_key)])
+async def get_portfolio_greeks(db: Session = Depends(get_db)):
+    """Aggregate cached greeks over all open option positions.
+
+    Reads positions from the gateway and greeks exclusively from the
+    option_snapshots cache — no market-data requests. The periodic bot
+    refresh keeps the cache warm; options that have never been refreshed
+    are listed in options_without_data.
+    """
+    client = await get_ib()
+    positions = []
+    con_ids = []
+    for p in client.positions():
+        c = p.contract
+        if c.secType != 'OPT' or not p.position:
+            continue
+        positions.append({
+            "conId": c.conId,
+            "secType": c.secType,
+            "symbol": c.localSymbol,
+            "qty": p.position,
+        })
+        con_ids.append(c.conId)
+
+    snaps_by_con_id = {}
+    if con_ids:
+        snaps = (db.query(OptionSnapshot)
+                 .filter(OptionSnapshot.conId.in_(con_ids))
+                 .order_by(OptionSnapshot.updated_at.asc())
+                 .all())
+        for s in snaps:
+            snaps_by_con_id[s.conId] = {
+                "delta": s.delta, "gamma": s.gamma,
+                "theta": s.theta, "vega": s.vega,
+            }
+
+    return aggregate_portfolio_greeks(positions, snaps_by_con_id)
+
+
+@router.get("/options/expiry-warnings",
+            response_model=ExpiryWarnings,
+            dependencies=[Depends(verify_key)])
+async def get_expiry_warnings(db: Session = Depends(get_db), days: str = "7,3,1"):
+    """Short options approaching expiry: assignment reminders and pin risk.
+
+    Pure positions + cache read (no market-data requests). Pin risk is only
+    computed when a cached underlying spot exists — US options; EU options
+    have no cash-equity feed, so their spot is usually None.
+    """
+    client = await get_ib()
+    shorts = []
+    con_ids = []
+    for p in client.positions():
+        c = p.contract
+        if c.secType != 'OPT' or not p.position or p.position >= 0:
+            continue
+        shorts.append({
+            "conId": c.conId,
+            "symbol": c.localSymbol,
+            "qty": p.position,
+            "expiry": c.lastTradeDateOrContractMonth,
+            "strike": c.strike,
+            "right": c.right,
+        })
+        con_ids.append(c.conId)
+
+    price_by_con_id = {}
+    if con_ids:
+        snaps = (db.query(OptionSnapshot)
+                 .filter(OptionSnapshot.conId.in_(con_ids))
+                 .order_by(OptionSnapshot.updated_at.asc())
+                 .all())
+        for s in snaps:
+            if s.underlying_price is not None:
+                price_by_con_id[s.conId] = s.underlying_price
+
+    try:
+        alert_days = [int(d) for d in days.split(",") if d.strip()]
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail="days must be a comma-separated integer list")
+
+    due, pin = select_expiry_warnings(
+        shorts, price_by_con_id, datetime.now().date(), alert_days=alert_days)
+    return {"due": due, "pin_risk": pin}
 

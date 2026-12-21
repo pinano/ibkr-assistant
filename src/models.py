@@ -42,6 +42,46 @@ class PositionItem(BaseModel):
     underlying: Optional[str] = None
 
 
+class PortfolioGreeksItem(BaseModel):
+    underlying: str
+    contracts: int  # signed total option quantity (negative = net short)
+    delta: float
+    gamma: float
+    theta: float
+    vega: float
+    missing_data: int = 0  # reserved for per-group gap counts
+
+
+class PortfolioGreeksTotals(BaseModel):
+    delta: float
+    gamma: float
+    theta: float
+    vega: float
+
+
+class PortfolioGreeks(BaseModel):
+    totals: PortfolioGreeksTotals
+    by_underlying: List[PortfolioGreeksItem]
+    options_without_data: List[str] = []
+
+
+class ExpiryWarningItem(BaseModel):
+    underlying: Optional[str] = None
+    symbol: str
+    expiry: str  # YYYYMMDD
+    dte: int  # calendar days to expiry
+    strike: float
+    right: Optional[str] = None
+    qty: float
+    underlying_price: Optional[float] = None
+    distance_pct: Optional[float] = None  # |spot - strike| / spot
+
+
+class ExpiryWarnings(BaseModel):
+    due: List[ExpiryWarningItem]
+    pin_risk: List[ExpiryWarningItem]
+
+
 class CurrencyItem(BaseModel):
     currency: str
     amount: float

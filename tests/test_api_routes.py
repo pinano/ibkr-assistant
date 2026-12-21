@@ -12,7 +12,7 @@ the suite still runs (e.g. the twin ib2 checkout before its venv update).
 
 import os
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -30,6 +30,10 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from src.api import app  # noqa: E402
 from src.api.database import SessionLocal  # noqa: E402
+from src.api.routes.options import (  # noqa: E402
+    aggregate_portfolio_greeks,
+    select_expiry_warnings,
+)
 from src.models import MarketCache, OptionSnapshot  # noqa: E402
 
 AUTH = {"X-API-Key": "test-api-key-123"}
@@ -363,3 +367,155 @@ def test_option_chain_qualifies_underlying(client, monkeypatch):
     assert items[0]["underlyingConId"] == 1
     assert items[0]["expirations"] == ["20270219"]
     assert items[0]["strikes"] == [90.0, 100.0, 110.0]
+
+
+# ---------------------------------------------------------------------------
+# /options/portfolio-greeks + /options/expiry-warnings
+# ---------------------------------------------------------------------------
+
+def _opt_contract(con_id, local_symbol, qty, expiry, strike, right):
+    return SimpleNamespace(
+        contract=SimpleNamespace(
+            secType="OPT", conId=con_id, localSymbol=local_symbol,
+            symbol=local_symbol.split(" ")[0],
+            lastTradeDateOrContractMonth=expiry, strike=strike, right=right,
+            currency="USD", exchange="SMART"),
+        position=qty, avgCost=1.0)
+
+
+def _dte_date(days_ahead):
+    return (datetime.now() + timedelta(days=days_ahead)).strftime("%Y%m%d")
+
+
+def test_aggregate_portfolio_greeks_signs():
+    """Short positions must flip greek signs (short put -> positive delta)."""
+    positions = [
+        {"conId": 1, "secType": "OPT", "symbol": "AAA 20270115 100 C",
+         "qty": 2, "underlying": "AAA"},
+        {"conId": 2, "secType": "OPT", "symbol": "BBB 20270219 90 P",
+         "qty": -1, "underlying": "BBB"},
+        {"conId": 3, "secType": "OPT", "symbol": "CCC 20270319 80 C",
+         "qty": 5, "underlying": "CCC"},
+    ]
+    snaps = {
+        1: {"delta": 0.5, "gamma": 0.02, "theta": -1.0, "vega": 0.3},
+        2: {"delta": -0.2, "gamma": 0.01, "theta": -0.5, "vega": 0.2},
+    }
+
+    result = aggregate_portfolio_greeks(positions, snaps)
+
+    assert result["options_without_data"] == ["CCC 20270319 80 C"]
+    assert result["totals"]["delta"] == pytest.approx(1.2)
+    assert result["totals"]["gamma"] == pytest.approx(0.03)
+    assert result["totals"]["theta"] == pytest.approx(-1.5)
+    assert result["totals"]["vega"] == pytest.approx(0.4)
+    by = {g["underlying"]: g for g in result["by_underlying"]}
+    assert by["AAA"]["contracts"] == 2
+    assert by["BBB"]["contracts"] == -1
+    assert by["BBB"]["delta"] == pytest.approx(0.2)
+
+
+def test_aggregate_portfolio_greeks_empty():
+    result = aggregate_portfolio_greeks([], {})
+    assert result["by_underlying"] == []
+    assert result["totals"]["delta"] == 0.0
+    assert result["options_without_data"] == []
+
+
+def test_portfolio_greeks_endpoint(client, monkeypatch):
+    """Positions without a cached snapshot land in options_without_data."""
+    fake = FakeIB()
+    fake._positions = [
+        _opt_contract(910001, "PORTA 20270115 100 C", 2, "20270115", 100.0, "C"),
+        _opt_contract(910002, "PORTB 20270219 90 P", -1, "20270219", 90.0, "P"),
+    ]
+    monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(fake))
+    with SessionLocal() as db:
+        db.add(OptionSnapshot(symbol="PORTA 20270115 100 C", conId=910001,
+                              delta=0.5, gamma=0.02, theta=-1.0, vega=0.3,
+                              updated_at=datetime.now()))
+        db.commit()
+
+    r = client.get("/options/portfolio-greeks", headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["totals"]["delta"] == pytest.approx(1.0)
+    assert body["options_without_data"] == ["PORTB 20270219 90 P"]
+    assert [g["underlying"] for g in body["by_underlying"]] == ["PORTA"]
+
+
+def test_select_expiry_warnings_due_and_pin():
+    """T-7/3/1 land in due; pin needs spot within threshold AND DTE <= 5."""
+    today = datetime(2027, 1, 10).date()
+    positions = [
+        {"conId": 1, "symbol": "A 20270117 100 C", "qty": -4,
+         "expiry": (today + timedelta(days=7)).strftime("%Y%m%d"),
+         "strike": 100.0, "right": "C"},
+        {"conId": 2, "symbol": "B 20270219 90 P", "qty": -1,
+         "expiry": (today + timedelta(days=10)).strftime("%Y%m%d"),
+         "strike": 90.0, "right": "P"},
+        {"conId": 3, "symbol": "C 20270113 100 P", "qty": -2,
+         "expiry": (today + timedelta(days=3)).strftime("%Y%m%d"),
+         "strike": 100.0, "right": "P"},
+        {"conId": 4, "symbol": "D 20270111 50 C", "qty": -1,
+         "expiry": (today + timedelta(days=1)).strftime("%Y%m%d"),
+         "strike": 50.0, "right": "C"},
+        {"conId": 5, "symbol": "E bad", "qty": -1,
+         "expiry": "garbage", "strike": 10.0, "right": "C"},
+        {"conId": 6, "symbol": "F long", "qty": 3,
+         "expiry": (today + timedelta(days=3)).strftime("%Y%m%d"),
+         "strike": 40.0, "right": "C"},
+    ]
+    # conId 1 is 0.5% from the strike but 7 DTE -> outside the pin window.
+    prices = {1: 100.5, 3: 100.2}
+
+    due, pin = select_expiry_warnings(positions, prices, today)
+
+    assert [e["dte"] for e in due] == [1, 3, 7]
+    assert [e["symbol"] for e in pin] == ["C 20270113 100 P"]
+    assert pin[0]["distance_pct"] == pytest.approx((100.2 - 100.0) / 100.2)
+    assert pin[0]["underlying_price"] == pytest.approx(100.2)
+
+
+def test_select_expiry_warnings_skips_past_and_invalid():
+    today = datetime(2027, 1, 10).date()
+    positions = [
+        {"conId": 1, "symbol": "PAST 20260101 10 C", "qty": -1,
+         "expiry": "20260101", "strike": 10.0, "right": "C"},
+        {"conId": 2, "symbol": "BAD 00000000 0 C", "qty": -1,
+         "expiry": "20270230", "strike": 10.0, "right": "C"},  # Feb 30
+    ]
+    due, pin = select_expiry_warnings(positions, {}, today)
+    assert due == []
+    assert pin == []
+
+
+def test_expiry_warnings_endpoint(client, monkeypatch):
+    fake = FakeIB()
+    exp = _dte_date(3)
+    fake._positions = [
+        _opt_contract(920001, f"PORTE {exp} 100 C", -4, exp, 100.0, "C"),
+        _opt_contract(920002, "PORTF 20270219 90 P", -1, "20270219", 90.0, "P"),
+    ]
+    monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(fake))
+    with SessionLocal() as db:
+        db.add(OptionSnapshot(symbol=f"PORTE {exp} 100 C", conId=920001,
+                              delta=0.9, underlying_price=100.2,
+                              updated_at=datetime.now()))
+        db.commit()
+
+    r = client.get("/options/expiry-warnings", params={"days": "3"}, headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["due"]) == 1
+    assert body["due"][0]["dte"] == 3
+    assert body["due"][0]["strike"] == 100.0
+    assert len(body["pin_risk"]) == 1
+    assert body["pin_risk"][0]["distance_pct"] == pytest.approx((100.2 - 100.0) / 100.2)
+
+
+def test_expiry_warnings_bad_days_param(client, monkeypatch):
+    fake = FakeIB()
+    monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(fake))
+    r = client.get("/options/expiry-warnings", params={"days": "abc"}, headers=AUTH)
+    assert r.status_code == 400
