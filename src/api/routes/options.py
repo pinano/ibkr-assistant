@@ -852,8 +852,6 @@ async def get_option_chain(symbol: str):
         raise HTTPException(status_code=404,
                             detail=f"Underlying {symbol} not found")
 
-    underlying = qualified[0]
-
     try:
         chains = await client.reqSecDefOptParamsAsync(
             underlying.symbol,
@@ -936,8 +934,6 @@ async def get_option_chain_quotes(
 
     if underlying is None:
         raise HTTPException(status_code=404, detail=f"Underlying {symbol} not found")
-
-    underlying = qualified[0]
 
     # Fetch underlying spot price for ATM calculations and moneyness
     client.reqMarketDataType(4)

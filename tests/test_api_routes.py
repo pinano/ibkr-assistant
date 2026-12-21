@@ -94,8 +94,23 @@ class FakeIB:
     reqMarketDataType = _no_live_data
     reqMktData = _no_live_data
     cancelMktData = _no_live_data
-    qualifyContractsAsync = _no_live_data
     reqTickersAsync = _no_live_data
+
+    async def qualifyContractsAsync(self, contract):
+        # Qualification is resolution, not market data: STK contracts
+        # qualify so underlying-qualification code paths can be exercised.
+        if getattr(contract, 'secType', 'STK') == 'STK':
+            return [SimpleNamespace(
+                conId=1, symbol=contract.symbol, secType='STK',
+                exchange='SMART', currency=contract.currency,
+                localSymbol=contract.symbol)]
+        return []
+
+    async def reqSecDefOptParamsAsync(self, symbol, exchange, secType, conId):
+        return [SimpleNamespace(
+            exchange='SMART', underlyingConId=conId, tradingClass=symbol,
+            multiplier='100', expirations=['20270219'],
+            strikes=[90.0, 100.0, 110.0])]
 
 
 def _av(tag, value, currency="BASE"):
@@ -334,3 +349,18 @@ def test_contract_search_resolves_colon_prefix(client, monkeypatch):
     assert fake.last_details_request.exchange == "SMART"
     assert fake.last_details_request.currency == "EUR"
     assert r.json()[0]["longName"] == "Hermes International"
+
+
+def test_option_chain_qualifies_underlying(client, monkeypatch):
+    """Regression: the chain endpoint must work end-to-end after the
+    SMART-first underlying refactor (no stray references left behind)."""
+    fake = FakeIB()
+    monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/options/chain/AAPL", headers=AUTH)
+    assert r.status_code == 200
+    items = r.json()
+    assert len(items) == 1
+    assert items[0]["underlyingConId"] == 1
+    assert items[0]["expirations"] == ["20270219"]
+    assert items[0]["strikes"] == [90.0, 100.0, 110.0]
