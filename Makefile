@@ -286,4 +286,13 @@ clean: ## Remove dangling/untagged docker images
 	@echo "Removing dangling images..."
 	docker image prune -f
 
+##@ Testing
+
+##@help smoke-test
+## Live smoke test of all API endpoints against the deployed URL.
+## Reads API_KEY from .env (never prints it). Exits non-zero on failure.
+.PHONY: smoke-test
+smoke-test: ## Run live smoke test against all API endpoints
+	@bash scripts/smoke-test-api.sh
+
 endif # SKIP_MAKEFILE
