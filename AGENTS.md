@@ -76,6 +76,7 @@ The API exposes endpoints protected by `X-API-Key`. The bot communicates exclusi
 - Always use `Depends(get_db)` for DB-dependent endpoints.
 - Response models must match the Pydantic models in `src/models.py`.
 - Do not change existing `OptionGreeks` model fields without checking all callers (bot, monitor, Google Sheets scripts).
+- Read-only aggregation endpoints (`/options/portfolio-greeks`, `/options/expiry-warnings`) must only read positions and the `option_snapshots` cache — no market-data requests. Their aggregation logic lives in pure module-level helpers (`aggregate_portfolio_greeks`, `select_expiry_warnings`) so it stays offline-testable.
 
 ---
 
@@ -142,6 +143,7 @@ The `Makefile` is the primary interface for all lifecycle operations. Key target
 - `DB_BIND_IP` controls which host IP binds the MariaDB port (default `172.17.0.1` — Docker bridge, not public).
 - The stack supports running **multiple independent instances** on the same host by setting a unique `PROJECT_NAME` and `PROJECT_ID`.
 - `PROJECT_ID` is used to derive the MariaDB host port: `33${PROJECT_ID}` (e.g. `PROJECT_ID=001` → port `33001`).
+- **Backups**: nightly DB dumps are handled at host level (`docker-controller-bot` dumps every stack daily at 00:30; rclone syncs `/home/pinano/backups/docker` offsite at 04:00). `make backup` provides an on-demand point-in-time dump (keeps 14 in `backups/`) for use before risky operations.
 
 ---
 
@@ -169,9 +171,9 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 | `test_rich_helpers.py` | 50 | All Telegram Bot API 10.1 rich message block builders (`text_*`, `html_to_rich`, `cell`, `block_table`, `block_details`, `block_thinking`) |
 | `test_models.py` | 36 | Pydantic model validation for all API response types including `OptionQuoteItem`, `StrikeChainRow`, `OptionChainQuotesResponse`; trade `execId` deduplication; `localSymbol or symbol` fallback |
 | `test_contracts.py` | 6 | IBKR qualification helpers: contract-details fallback (conId re-qualification, 100x multiplier and currency preference, no-match → None) and SMART-first stock underlying with exchange hint |
-| `test_api_routes.py` | 12 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway, contract search including `EPA:RMS` colon-prefix resolution |
+| `test_api_routes.py` | 20 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway, contract search including `EPA:RMS` colon-prefix resolution, portfolio greeks aggregation (short-position sign flip, missing-data handling) and short-option expiry/pin-risk warnings |
 
-**Total: 342 tests.**
+**Total: 350 tests.**
 
 ### How to run (host / local development)
 
@@ -188,7 +190,7 @@ sed -i 's/include-system-site-packages = false/include-system-site-packages = tr
 Then run the tests:
 
 ```bash
-# Run the full suite (342 tests, ~0.2 s)
+# Run the full suite (350 tests, ~0.2 s)
 .venv/bin/pytest tests/
 
 # Run with verbose output

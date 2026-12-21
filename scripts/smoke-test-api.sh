@@ -172,6 +172,20 @@ else
     report 1 "Option chain data" "(could not derive expiry/strike — skipping greeks and quotes)"
 fi
 
+# 10. Portfolio greeks aggregation (positions + snapshot cache, no gateway data)
+request "options/portfolio-greeks" yes 30
+ok=0
+[ "$HTTP_CODE" = "200" ] || ok=1
+json_ok || ok=1
+report $ok "GET /options/portfolio-greeks" "(HTTP $HTTP_CODE)"
+
+# 11. Expiry warnings for short options (empty on quiet days, but must be JSON)
+request "options/expiry-warnings" yes 30
+ok=0
+[ "$HTTP_CODE" = "200" ] || ok=1
+json_ok || ok=1
+report $ok "GET /options/expiry-warnings" "(HTTP $HTTP_CODE)"
+
 echo "------------------------------------------------------------------"
 echo "Result: $PASS passed, $FAIL failed"
 
