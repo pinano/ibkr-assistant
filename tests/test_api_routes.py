@@ -53,6 +53,7 @@ class FakeIB:
         self.order_list = []
         self.fill_list = []
         self.contract_details = []
+        self.last_details_request = None
         self.wrapper = SimpleNamespace(pnlKey2ReqId={("U123", ""): 1})
 
     def _no_live_data(self, *args, **kwargs):
@@ -86,6 +87,7 @@ class FakeIB:
 
     # -- search.py -------------------------------------------------------
     async def reqContractDetailsAsync(self, contract):
+        self.last_details_request = contract
         return self.contract_details
 
     # -- market.py / options.py ------------------------------------------
@@ -315,3 +317,20 @@ def _fake_get_ib(fake):
     async def _get_ib():
         return fake
     return _get_ib
+
+
+def test_contract_search_resolves_colon_prefix(client, monkeypatch):
+    fake = FakeIB()
+    fake.contract_details = [SimpleNamespace(
+        contract=SimpleNamespace(conId=1254605, symbol='RMS', secType='STK',
+                                 exchange='SMART', currency='EUR',
+                                 localSymbol='RMS'),
+        longName='Hermes International', secIdList=[])]
+    monkeypatch.setattr("src.api.routes.search.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/contract/search", params={"symbol": "EPA:RMS"}, headers=AUTH)
+    assert r.status_code == 200
+    assert fake.last_details_request.symbol == "RMS"
+    assert fake.last_details_request.exchange == "SMART"
+    assert fake.last_details_request.currency == "EUR"
+    assert r.json()[0]["longName"] == "Hermes International"

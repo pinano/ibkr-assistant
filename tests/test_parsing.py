@@ -15,6 +15,7 @@ import pytest
 # Allow importing from src/ without installing as a package
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+from src.parsing import resolve_colon_prefix
 from src.parsing import (
     parse_symbol,
     greeks_are_valid,
@@ -861,6 +862,22 @@ class TestDetermineMarketStatuses:
         assert res["market_data_status"] == "DELAYED"
         assert res["quote_status"] == "DELAYED"
         assert res["greeks_status"] == "FROZEN"
+
+
+# ---------------------------------------------------------------------------
+# resolve_colon_prefix (Google-Finance 'EPA:RMS' notation)
+# ---------------------------------------------------------------------------
+
+def test_resolve_colon_prefix_known_prefix():
+    assert resolve_colon_prefix('EPA:RMS') == ('RMS', 'MONEP', 'EUR')
+
+
+def test_resolve_colon_prefix_unknown_prefix_returns_input():
+    assert resolve_colon_prefix('XYZ:AAPL') == ('XYZ:AAPL', None, None)
+
+
+def test_resolve_colon_prefix_no_colon():
+    assert resolve_colon_prefix('AAPL') == ('AAPL', None, None)
 
 
 

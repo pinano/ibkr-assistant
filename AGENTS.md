@@ -161,15 +161,16 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 
 | File | Tests | What is covered |
 |---|---|---|
-| `test_parsing.py` | 77 | `parse_symbol`, `parse_osi_symbol`, `parse_european_symbol`, `greeks_are_valid`, `snap_is_valid`, `calc_option_intrinsic`, `calc_option_extrinsic`, `calc_moneyness_pct`, `filter_strikes_window` |
+| `test_parsing.py` | 80 | `parse_symbol`, `parse_osi_symbol`, `parse_european_symbol`, `resolve_colon_prefix`, `greeks_are_valid`, `snap_is_valid`, `calc_option_intrinsic`, `calc_option_extrinsic`, `calc_moneyness_pct`, `filter_strikes_window` |
 | `test_helpers.py` | 37 | `_is_market_open()` weekday/hour logic; CBOE option ID string construction; `val_or_zero()` coercion; CBOE TTL cache; strike normalization; period stats aggregation; auth gating |
 | `test_account.py` | 22 | Exchange→prefix resolution for EUR/GBP/CHF options; `get_val()` tag/currency/BASE fallback logic |
 | `test_monitor.py` | 39 | Intrinsic/time-value math for puts and calls; expiry date formatting; delta alert filtering, throttling, and cache pruning |
 | `test_rich_helpers.py` | 50 | All Telegram Bot API 10.1 rich message block builders (`text_*`, `html_to_rich`, `cell`, `block_table`, `block_details`, `block_thinking`) |
 | `test_models.py` | 36 | Pydantic model validation for all API response types including `OptionQuoteItem`, `StrikeChainRow`, `OptionChainQuotesResponse`; trade `execId` deduplication; `localSymbol or symbol` fallback |
-| `test_api_routes.py` | 11 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway, contract search |
+| `test_contracts.py` | 6 | IBKR qualification helpers: contract-details fallback (conId re-qualification, 100x multiplier and currency preference, no-match → None) and SMART-first stock underlying with exchange hint |
+| `test_api_routes.py` | 12 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway, contract search including `EPA:RMS` colon-prefix resolution |
 
-**Total: 332 tests.**
+**Total: 342 tests.**
 
 ### How to run (host / local development)
 
@@ -186,7 +187,7 @@ sed -i 's/include-system-site-packages = false/include-system-site-packages = tr
 Then run the tests:
 
 ```bash
-# Run the full suite (249 tests, ~0.2 s)
+# Run the full suite (342 tests, ~0.2 s)
 .venv/bin/pytest tests/
 
 # Run with verbose output
@@ -213,7 +214,7 @@ The following components involve live IBKR/DB/Telegram interactions and are outs
 ### Agent rules for testing
 
 **Before any code change:**
-1. Run `pytest tests/` and confirm all 249 tests pass. If any are failing before your change, document why before proceeding.
+1. Run `pytest tests/` and confirm all 342 tests pass. If any are failing before your change, document why before proceeding.
 
 **After any code change** touching these areas, **always re-run the suite** and confirm it is still green:
 
