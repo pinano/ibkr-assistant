@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from ib_async import Option
+from ib_async import Contract, Option
 
 logger = logging.getLogger("ibkr-api")
 
@@ -108,5 +108,69 @@ async def _qualify_option_contract(
                 return q
     except Exception as e:
         logger.warning(f"Dynamic lookup failed for {ticker}: {e}")
+
+    # 4. Contract-details search fallback. Direct qualification via
+    #    qualifyContractsAsync returns "No security definition" for
+    #    European single-stock options (EUREX/MEFF), even for listed
+    #    contracts held in the portfolio, while the contract-details
+    #    search resolves them reliably. Match strike/right locally and
+    #    re-qualify by conId. Multiplier 100 (EUREX standard) is
+    #    preferred when both a 10x and a 100x class list the strike.
+    try:
+        details = await client.reqContractDetailsAsync(
+            Option(ticker, expiry, right=right, currency=currency))
+        matches = [d for d in details
+                   if d.contract.right.upper() == right.upper()
+                   and float(d.contract.strike) == float(strike)]
+        matches.sort(key=lambda d: (
+            0 if d.contract.currency == currency else 1,
+            0 if d.contract.multiplier == "100" else 1))
+        for d in matches:
+            q = await client.qualifyContractsAsync(
+                Option(conId=d.contract.conId))
+            if q and q[0]:
+                logger.info(
+                    f"Qualified option {ticker} via contract-details search "
+                    f"(conId={d.contract.conId}, {d.contract.exchange})")
+                return q
+    except Exception as e:
+        logger.debug(f"Contract-details fallback failed for {ticker}: {e}")
+
+    return None
+
+
+async def _qualify_stock_underlying(
+    client,
+    ticker: str,
+    currency: str,
+    exchange_hint: str = ""
+):
+    """
+    Qualify a stock underlying, SMART-first.
+
+    Exchange codes are rejected inconsistently by IBKR when used as the
+    stock's primaryExchange (option codes like MONEP/DTB always fail,
+    stock codes like SBF fail for some tickers), while SMART + currency
+    qualifies for every European market tested (Xetra, Euronext, BME,
+    LSE). The optional exchange hint is only used as a last resort.
+
+    Returns the qualified contract, or None when unresolvable.
+    """
+    contract = Contract(symbol=ticker, secType="STK",
+                        exchange="SMART", currency=currency)
+    qualified = await client.qualifyContractsAsync(contract)
+    if qualified and qualified[0]:
+        return qualified[0]
+
+    if exchange_hint and exchange_hint != "SMART":
+        retry = Contract(symbol=ticker, secType="STK",
+                         exchange="SMART", currency=currency,
+                         primaryExchange=exchange_hint)
+        try:
+            qualified = await client.qualifyContractsAsync(retry)
+            if qualified and qualified[0]:
+                return qualified[0]
+        except Exception:
+            pass
 
     return None

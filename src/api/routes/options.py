@@ -11,7 +11,7 @@ from ib_async import Option, Contract
 from src.api.auth import verify_key
 from src.api.connection import get_ib
 from src.api.constants import EXCHANGE_PREFIXES
-from src.api.contracts import _qualify_option_contract
+from src.api.contracts import _qualify_option_contract, _qualify_stock_underlying
 from src.api.database import get_db
 from src.api.helpers import (
     parse_symbol,
@@ -837,29 +837,18 @@ async def get_option_chain(symbol: str):
                 prefix_exchange, prefix_currency = EXCHANGE_PREFIXES[prefix]
 
     ticker, parsed_exchange, currency = parse_symbol(clean_symbol)
-    stk_exchange = prefix_exchange or parsed_exchange
     stk_currency = prefix_currency or currency
 
-    contract = Contract(
-        symbol=ticker,
-        secType="STK",
-        exchange="SMART",
-        currency=stk_currency
+    underlying = await _qualify_stock_underlying(
+        client,
+        ticker,
+        stk_currency,
+        # Codes coming from a colon prefix (EPA -> MONEP) describe the
+        # option market and must never be applied to the stock itself.
+        "" if prefix_exchange else parsed_exchange
     )
-    if stk_exchange and stk_exchange != "SMART":
-        contract.primaryExchange = stk_exchange
 
-    qualified = await client.qualifyContractsAsync(contract)
-    if not qualified or not qualified[0]:
-        contract_raw = Contract(
-            symbol=ticker,
-            secType="STK",
-            exchange=stk_exchange,
-            currency=stk_currency
-        )
-        qualified = await client.qualifyContractsAsync(contract_raw)
-
-    if not qualified or not qualified[0]:
+    if underlying is None:
         raise HTTPException(status_code=404,
                             detail=f"Underlying {symbol} not found")
 
@@ -934,29 +923,18 @@ async def get_option_chain_quotes(
                 prefix_exchange, prefix_currency = EXCHANGE_PREFIXES[prefix]
 
     ticker, parsed_exchange, currency = parse_symbol(clean_symbol)
-    stk_exchange = prefix_exchange or parsed_exchange
     stk_currency = prefix_currency or currency
 
-    contract = Contract(
-        symbol=ticker,
-        secType="STK",
-        exchange="SMART",
-        currency=stk_currency
+    underlying = await _qualify_stock_underlying(
+        client,
+        ticker,
+        stk_currency,
+        # Codes coming from a colon prefix (EPA -> MONEP) describe the
+        # option market and must never be applied to the stock itself.
+        "" if prefix_exchange else parsed_exchange
     )
-    if stk_exchange and stk_exchange != "SMART":
-        contract.primaryExchange = stk_exchange
 
-    qualified = await client.qualifyContractsAsync(contract)
-    if not qualified or not qualified[0]:
-        contract_raw = Contract(
-            symbol=ticker,
-            secType="STK",
-            exchange=stk_exchange,
-            currency=stk_currency
-        )
-        qualified = await client.qualifyContractsAsync(contract_raw)
-
-    if not qualified or not qualified[0]:
+    if underlying is None:
         raise HTTPException(status_code=404, detail=f"Underlying {symbol} not found")
 
     underlying = qualified[0]

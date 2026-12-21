@@ -40,6 +40,26 @@ EXCHANGE_PREFIXES = {
 }
 
 
+def resolve_colon_prefix(symbol: str) -> tuple:
+    """
+    Split a Google-Finance style symbol into its parts.
+
+    'EPA:RMS' -> ('RMS', 'MONEP', 'EUR')
+
+    Returns (symbol, None, None) when the input carries no known prefix.
+
+    Note: the exchange in EXCHANGE_PREFIXES (MONEP, DTB, MEFF...) is the
+    market where the OPTIONS trade; it must never be applied to the stock
+    underlying itself, which always qualifies via SMART.
+    """
+    if ':' in symbol:
+        parts = symbol.split(':')
+        if len(parts) == 2 and parts[0].upper() in EXCHANGE_PREFIXES:
+            exchange, currency = EXCHANGE_PREFIXES[parts[0].upper()]
+            return parts[1].strip(), exchange, currency
+    return symbol.strip(), None, None
+
+
 # ---------------------------------------------------------------------------
 # Symbol parsing
 # ---------------------------------------------------------------------------

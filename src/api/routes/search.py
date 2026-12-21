@@ -6,6 +6,7 @@ from ib_async import Contract
 from src.api.auth import verify_key
 from src.api.connection import get_ib
 from src.api.helpers import parse_symbol
+from src.parsing import resolve_colon_prefix
 from src.models import ContractDetailsItem
 
 logger = logging.getLogger("ibkr-api")
@@ -18,13 +19,23 @@ router = APIRouter()
 async def search_contract(symbol: str, secType: str = "STK"):
     client = await get_ib()
 
-    ticker, exchange, currency = parse_symbol(symbol)
+    # Google-Finance style prefixes ('EPA:RMS') bypass the dot-suffix
+    # parser and would leave 'EPA:RMS' as the ticker; resolve them first.
+    if ':' in symbol:
+        ticker, _, currency = resolve_colon_prefix(symbol)
+        if currency is None:
+            ticker, _, currency = parse_symbol(symbol)
+    else:
+        ticker, _, currency = parse_symbol(symbol)
 
+    # Stocks and options both qualify via SMART: the European exchange
+    # codes (SBF, MONEP...) are rejected inconsistently by IBKR as
+    # exchange/primaryExchange, while SMART + currency works for all.
     if secType == "STK":
         contract = Contract(
             symbol=ticker,
             secType="STK",
-            exchange=exchange,
+            exchange="SMART",
             currency=currency)
     elif secType == "OPT":
         contract = Contract(
