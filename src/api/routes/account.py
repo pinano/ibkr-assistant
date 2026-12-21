@@ -7,6 +7,7 @@ from typing import List
 from src.api.auth import verify_key
 from src.api.connection import get_ib
 from src.models import AccountSummary, PositionItem, CurrencyItem
+from src.parsing import EXCHANGE_PREFIXES
 
 logger = logging.getLogger("ibkr-api")
 
@@ -84,7 +85,7 @@ async def get_summary():
             if pnl_keys is None or (account_id, "") not in pnl_keys:
                 client.reqPnL(account_id)
                 await asyncio.sleep(0.5)
-        except (AssertionError, Exception) as e:
+        except Exception as e:
             logger.debug(f"reqPnL subscription skipped or failed: {e}")
 
         try:
@@ -160,7 +161,6 @@ async def get_positions():
             
             underlying = p.contract.symbol
             if p.contract.currency != 'USD':
-                from src.parsing import EXCHANGE_PREFIXES
                 prefix = None
                 for pref, (exch, curr) in EXCHANGE_PREFIXES.items():
                     if exch == p.contract.exchange and curr == p.contract.currency:

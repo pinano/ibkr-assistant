@@ -124,7 +124,11 @@ async def get_option_greeks(
     """
     try:
         right = right.upper().strip()
-        underlying = underlying.strip()
+        # Strip LIKE wildcards early: they would otherwise leak into the DB
+        # lookup patterns below and into stored snapshot symbols. SQLAlchemy
+        # parameterizes the value (no SQL injection), but % and _ change what
+        # the LIKE pattern matches.
+        underlying = underlying.strip().replace('%', '').replace('_', '')
         expiry = expiry.strip()
 
         # Check for explicit exchange prefix (e.g. "EPA:MC")
