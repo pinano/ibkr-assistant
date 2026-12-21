@@ -14,6 +14,8 @@ from src.bot.rich import (
     text_bold,
     text_code,
     text_concat,
+    block_table,
+    cell,
 )
 from src.bot.routers.flex import scheduled_flex_report
 from src.config import settings
@@ -181,6 +183,63 @@ async def check_token_expiry():
         logger.error(f"Error checking token expiry: {e}")
 
 
+async def check_option_expiries():
+    """Daily check: warn about short options approaching expiry.
+
+    Fires on the configured offsets (EXPIRY_ALERT_DAYS, default 7/3/1 days)
+    with assignment reminders, and flags pin risk when the cached underlying
+    spot sits close to the strike near expiry. Reads only the API
+    (positions + snapshot cache); never touches the gateway directly.
+    """
+    logger.info("Checking option expiries...")
+    try:
+        async with http_client_ctx() as client:
+            r = await client.get(
+                f"{settings.WEB_SERVICE_URL}/options/expiry-warnings",
+                params={"days": settings.EXPIRY_ALERT_DAYS},
+                headers=API_HEADERS)
+            r.raise_for_status()
+            data = r.json()
+
+            due = data.get("due") or []
+            pin = data.get("pin_risk") or []
+            if not due and not pin:
+                return
+
+            blocks = []
+            if due:
+                rows = [[
+                    cell("Option", is_header=True),
+                    cell("Qty", is_header=True, align="right"),
+                    cell("Expires in", is_header=True, align="right"),
+                ]]
+                for e in due:
+                    rows.append([
+                        cell(str(e["symbol"]).replace(" ", "")),
+                        cell(f"{e['qty']:+.0f}", align="right"),
+                        cell(f"{e['dte']} day(s)", align="right"),
+                    ])
+                blocks.append(block_heading("⏰ Short Options Expiring Soon"))
+                blocks.append(block_table(rows, is_bordered=True, is_striped=True))
+
+            if pin:
+                rows = [[
+                    cell("Option", is_header=True),
+                    cell("Spot vs strike", is_header=True, align="right"),
+                ]]
+                for e in pin:
+                    rows.append([
+                        cell(str(e["symbol"]).replace(" ", "")),
+                        cell(f"{e['distance_pct'] * 100:.1f}%", align="right"),
+                    ])
+                blocks.append(block_heading("🏁 Pin Risk — spot near strike"))
+                blocks.append(block_table(rows, is_bordered=True, is_striped=True))
+
+            await notify_admins_rich(blocks)
+    except Exception as e:
+        logger.error(f"Error checking option expiries: {e}", exc_info=True)
+
+
 def setup_scheduler(scheduler: AsyncIOScheduler, monitor: Monitor):
     """Configure all recurring cron and interval jobs on the scheduler."""
     # 1. Schedule: Tue,Wed,Thu,Fri,Sat for Flex Query Reports
@@ -215,6 +274,15 @@ def setup_scheduler(scheduler: AsyncIOScheduler, monitor: Monitor):
 
     # 2. Schedule: Daily check for token expiry at 09:00
     scheduler.add_job(check_token_expiry, "cron", hour=9, minute=0)
+
+    # 2b. Daily check: short options approaching expiry (assignment + pin risk)
+    scheduler.add_job(
+        check_option_expiries,
+        "cron",
+        day_of_week="mon-fri",
+        hour=9,
+        minute=30,
+    )
 
     # Calculate intervals in minutes
     check_interval_min = max(1, settings.CASH_DIFFERENCE_CHECK_INTERVAL // 60)

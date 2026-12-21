@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     DELTA_ALERT_TIMES: str = "10:00,16:00,22:30"
     DELTA_ALERT_THRESHOLD: float = 0.25
     DELTA_ALERT_EXCLUDE: str = ""  # Comma-separated list of underlying tickers to exclude from delta alerts
+    EXPIRY_ALERT_DAYS: str = "7,3,1"  # Days-to-expiry offsets for short-option expiry alerts
 
     @property
     def WEB_SERVICE_URL(self) -> str:

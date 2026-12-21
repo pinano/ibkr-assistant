@@ -21,6 +21,9 @@ from src.bot.rich import (
     block_details,
     send_rich_message,
     edit_message_to_rich,
+    text_bold,
+    text_concat,
+    text_code,
 )
 
 logger = logging.getLogger("ibkr-bot")
@@ -707,3 +710,71 @@ async def cmd_delta(m: types.Message):
                 await m.answer(err_msg)
         else:
             await m.answer(err_msg)
+
+
+@router.message(Command("risk", ignore_case=True))
+async def cmd_risk(m: types.Message):
+    """Aggregated portfolio greeks from the snapshot cache (no gateway calls)."""
+    if m.from_user.id not in settings.allowed_ids_list:
+        return
+
+    async with http_client_ctx() as client:
+        try:
+            r = await client.get(
+                f"{settings.WEB_SERVICE_URL}/options/portfolio-greeks",
+                headers=API_HEADERS)
+            r.raise_for_status()
+            d = r.json()
+
+            groups = d.get("by_underlying") or []
+            if not groups:
+                await m.answer("📭 No open option positions.")
+                return
+
+            t = d["totals"]
+            rows = [[
+                cell("Underlying", is_header=True),
+                cell("Pos.", is_header=True, align="right"),
+                cell("Delta", is_header=True, align="right"),
+                cell("Gamma", is_header=True, align="right"),
+                cell("Theta/day", is_header=True, align="right"),
+                cell("Vega", is_header=True, align="right"),
+            ]]
+            for g in groups:
+                rows.append([
+                    cell(g["underlying"]),
+                    cell(f"{g['contracts']:+d}", align="right"),
+                    cell(f"{g['delta']:+.3f}", align="right"),
+                    cell(f"{g['gamma']:+.3f}", align="right"),
+                    cell(f"{g['theta']:+.2f}", align="right"),
+                    cell(f"{g['vega']:+.2f}", align="right"),
+                ])
+            rows.append([
+                cell(text_bold("Total")),
+                cell(""),
+                cell(text_bold(f"{t['delta']:+.3f}"), align="right"),
+                cell(text_bold(f"{t['gamma']:+.3f}"), align="right"),
+                cell(text_bold(f"{t['theta']:+.2f}"), align="right"),
+                cell(text_bold(f"{t['vega']:+.2f}"), align="right"),
+            ])
+
+            blocks = [
+                block_heading("⚖ Portfolio Risk — Aggregated Greeks"),
+                block_table(rows, is_bordered=True, is_striped=True),
+            ]
+
+            missing = d.get("options_without_data") or []
+            if missing:
+                blocks.append(block_paragraph(text_concat(
+                    "⚪ No greeks data yet for: ",
+                    text_code(", ".join(missing)),
+                )))
+
+            await send_rich_message(m.chat.id, blocks)
+        except httpx.HTTPStatusError as e:
+            err_detail = e.response.text or str(e)
+            logger.error(f"HTTP Error in /risk: {err_detail}")
+            await m.answer(f"❌ API Error: {err_detail}")
+        except Exception as e:
+            logger.error(f"Error in /risk: {e}", exc_info=True)
+            await m.answer("❌ Internal error. Check logs.")
