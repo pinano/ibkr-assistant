@@ -5,7 +5,7 @@ The rest of the suite exercises pure business logic; these tests cover the
 HTTP surface with a mocked IBKR client and a throwaway SQLite database, so
 no Docker, gateway, MariaDB or network is required.
 
-Requires fastapi, ib_async, sqlalchemy, slowapi and httpx in the venv.
+Requires fastapi, ib_async, sqlalchemy and httpx in the venv.
 On hosts without them the whole module skips gracefully so the rest of
 the suite still runs (e.g. the twin ib2 checkout before its venv update).
 """
@@ -19,7 +19,6 @@ import pytest
 
 pytest.importorskip("fastapi")
 pytest.importorskip("ib_async")
-pytest.importorskip("slowapi")
 pytest.importorskip("httpx")
 
 # Environment must exist before src.config / src.api.database are imported.

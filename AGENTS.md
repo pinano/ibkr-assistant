@@ -177,7 +177,7 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 
 The venv at `.venv/` is a thin overlay on top of the system Python installation. The main dependencies (pydantic, sqlalchemy, aiogram, etc.) are installed as **system packages** inside Docker — they are not present in the venv. The venv only adds matplotlib/numpy for chart generation, plus `pytest`.
 
-Route-handler tests additionally require `fastapi`, `ib_async`, `sqlalchemy`, `slowapi`, `httpx` and `pydantic-settings` in the venv (installed for offline route coverage). If they are missing, `tests/test_api_routes.py` skips gracefully and the rest of the suite still runs.
+Route-handler tests additionally require `fastapi`, `ib_async`, `sqlalchemy`, `httpx` and `pydantic-settings` in the venv (installed for offline route coverage). If they are missing, `tests/test_api_routes.py` skips gracefully and the rest of the suite still runs.
 
 The venv must have `include-system-site-packages = true` in `.venv/pyvenv.cfg` for the tests to find `pydantic`. This is already the case after initial setup. If you ever recreate the venv and tests fail with `ModuleNotFoundError: No module named 'pydantic'`, run:
 
