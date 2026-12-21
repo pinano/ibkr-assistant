@@ -32,6 +32,7 @@ async def cmd_help(m: types.Message):
         "📅 /year [YYYY|N] - Year's (or last N years) NAV variation\n"
         "📊 /flex [PARAM] - Manual Flex Report (PARAM: monthly|YYYYMMDD)\n"
         "⚠️ /delta - Check high delta short positions now\n"
+        "⚖️ /risk - Aggregated portfolio greeks (delta/gamma/theta/vega)\n"
         "❓ /help - Show this help message"
     )
 
