@@ -1,0 +1,317 @@
+"""
+Offline tests for the FastAPI route handlers (src/api/routes/*.py).
+
+The rest of the suite exercises pure business logic; these tests cover the
+HTTP surface with a mocked IBKR client and a throwaway SQLite database, so
+no Docker, gateway, MariaDB or network is required.
+
+Requires fastapi, ib_async, sqlalchemy, slowapi and httpx in the venv.
+On hosts without them the whole module skips gracefully so the rest of
+the suite still runs (e.g. the twin ib2 checkout before its venv update).
+"""
+
+import os
+import tempfile
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("ib_async")
+pytest.importorskip("slowapi")
+pytest.importorskip("httpx")
+
+# Environment must exist before src.config / src.api.database are imported.
+os.environ.setdefault("API_KEY", "test-api-key-123")
+_TMPDIR = tempfile.mkdtemp(prefix="ibkr-api-tests-")
+os.environ.setdefault("DB_URL", f"sqlite:///{_TMPDIR}/test.db")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from src.api import app  # noqa: E402
+from src.api.database import SessionLocal  # noqa: E402
+from src.models import MarketCache, OptionSnapshot  # noqa: E402
+
+AUTH = {"X-API-Key": "test-api-key-123"}
+WRONG_AUTH = {"X-API-Key": "not-the-key"}
+
+
+class FakeIB:
+    """Minimal stand-in for ib_async.IB covering the calls routes make.
+
+    Live market-data methods raise on purpose: the tests below exercise the
+    DB-cache paths, and reaching the gateway from them means the cache logic
+    broke.
+    """
+
+    def __init__(self):
+        self.account_values = []
+        self._positions = []
+        self.managed_accounts = ["U123"]
+        self.pnl_result = []
+        self.order_list = []
+        self.fill_list = []
+        self.contract_details = []
+        self.wrapper = SimpleNamespace(pnlKey2ReqId={("U123", ""): 1})
+
+    def _no_live_data(self, *args, **kwargs):
+        raise AssertionError("live IBKR path reached in an offline test")
+
+    # -- account.py ----------------------------------------------------
+    def accountValues(self):
+        return self.account_values
+
+    def managedAccounts(self):
+        return self.managed_accounts
+
+    def reqPnL(self, account_id):
+        pass
+
+    def pnl(self):
+        return self.pnl_result
+
+    def positions(self):
+        return self._positions
+
+    # -- orders.py -------------------------------------------------------
+    async def reqAllOpenOrdersAsync(self):
+        return self.order_list
+
+    async def reqExecutionsAsync(self, execution_filter=None):
+        return self.fill_list
+
+    def fills(self):
+        return list(self.fill_list)
+
+    # -- search.py -------------------------------------------------------
+    async def reqContractDetailsAsync(self, contract):
+        return self.contract_details
+
+    # -- market.py / options.py ------------------------------------------
+    reqMarketDataType = _no_live_data
+    reqMktData = _no_live_data
+    cancelMktData = _no_live_data
+    qualifyContractsAsync = _no_live_data
+    reqTickersAsync = _no_live_data
+
+
+def _av(tag, value, currency="BASE"):
+    """AccountValue-like row for accountValues()."""
+    return SimpleNamespace(tag=tag, currency=currency, value=value)
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+# ---------------------------------------------------------------------------
+# Public surface: health + the docs-disabled security regression
+# ---------------------------------------------------------------------------
+
+def test_health_is_public(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_interactive_docs_disabled(client):
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+
+def test_auth_gate(client):
+    assert client.get("/account/summary").status_code == 403
+    assert client.get("/account/summary", headers=WRONG_AUTH).status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# /account/summary — safe_float must absorb malformed IBKR values
+# ---------------------------------------------------------------------------
+
+def _happy_account_values():
+    return [
+        _av("NetLiquidation", "1000.00", "USD"),
+        _av("NetLiquidationByCurrency", "1000.00"),
+        _av("FullAvailableMargin", "900.00"),
+        _av("Cushion", "0.5"),
+        _av("BuyingPower", "2000.00"),
+        _av("ExcessLiquidity", "1500.00"),
+        _av("MaintMarginReq", "500.00"),
+        _av("EquityWithLoanValue", "1100.00"),
+        _av("TotalCashBalance", "800.00"),
+        _av("UnrealizedPnL", "10.00"),
+        _av("RealizedPnL", "5.00"),
+        _av("StockMarketValue", "600.00"),
+        _av("CashBalance", "100.00", "EUR"),
+        _av("CashBalance", "200.00", "USD"),
+    ]
+
+
+def test_summary_happy_path(client, monkeypatch):
+    fake = FakeIB()
+    fake.account_values = _happy_account_values()
+    fake.pnl_result = [SimpleNamespace(account="U123", dailyPnL=12.5, realizedPnL=1.5)]
+    monkeypatch.setattr("src.api.routes.account.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/account/summary", headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["NetLiquidation"] == 1000.00
+    assert body["DailyPnL"] == 12.5
+    assert body["EUR"] == 100.00
+    assert body["USD"] == 200.00
+
+
+def test_summary_survives_garbage_values(client, monkeypatch):
+    """Empty/non-numeric tags must become 0.0, not an unhandled 500."""
+    fake = FakeIB()
+    fake.account_values = [
+        _av("NetLiquidationByCurrency", ""),
+        _av("CashBalance", "", "EUR"),
+    ]
+    monkeypatch.setattr("src.api.routes.account.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/account/summary", headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["NetLiquidation"] == 0.0
+    assert body["EUR"] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# /account/positions — symbol/prefix mapping
+# ---------------------------------------------------------------------------
+
+def test_positions_maps_european_option_underlying(client, monkeypatch):
+    stk_contract = SimpleNamespace(
+        localSymbol="AAPL", symbol="AAPL", secType="STK", conId=1,
+        currency="USD", exchange="NASDAQ", lastTradeDateOrContractMonth="",
+        strike=0.0, right="")
+    opt_contract = SimpleNamespace(
+        localSymbol="MC FCEU  20260220", symbol="FCEU", secType="OPT", conId=2,
+        currency="EUR", exchange="MONEP", lastTradeDateOrContractMonth="20260220",
+        strike=1900.0, right="C")
+    fake = FakeIB()
+    fake._positions = [
+        SimpleNamespace(contract=stk_contract, position=100, avgCost=150.0),
+        SimpleNamespace(contract=opt_contract, position=2, avgCost=12.5),
+    ]
+    monkeypatch.setattr("src.api.routes.account.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/account/positions", headers=AUTH)
+    assert r.status_code == 200
+    items = r.json()
+    assert len(items) == 2
+    opt = next(i for i in items if i["secType"] == "OPT")
+    assert opt["underlying"].startswith("EPA:") or opt["underlying"].startswith("MC:")
+    assert opt["strike"] == 1900.0
+
+
+# ---------------------------------------------------------------------------
+# /account/orders + /account/trades — dedup by execution id
+# ---------------------------------------------------------------------------
+
+def _fill(exec_id):
+    return SimpleNamespace(
+        execution=SimpleNamespace(execId=exec_id, side="BUY", shares=10,
+                                  price=100.0, orderId=7),
+        contract=SimpleNamespace(localSymbol="AAPL", symbol="AAPL"),
+        commissionReport=None,
+        time=datetime(2026, 12, 21, 10, 0, 0))
+
+
+def test_trades_dedup_by_execution_id(client, monkeypatch):
+    fake = FakeIB()
+    fake.fill_list = [_fill("0001"), _fill("0001"), _fill("0002")]
+    monkeypatch.setattr("src.api.routes.orders.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/account/trades", headers=AUTH)
+    assert r.status_code == 200
+    trades = r.json()
+    assert len(trades) == 2
+    assert {t["executionId"] for t in trades} == {"0001", "0002"}
+
+
+def test_orders_empty(client, monkeypatch):
+    fake = FakeIB()
+    fake.order_list = []
+    monkeypatch.setattr("src.api.routes.orders.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/account/orders", headers=AUTH)
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+# ---------------------------------------------------------------------------
+# /market/snapshot — fresh DB cache is served without touching the gateway
+# ---------------------------------------------------------------------------
+
+def test_market_snapshot_serves_fresh_cache(client, monkeypatch):
+    monkeypatch.setattr("src.api.routes.market.get_ib", _fake_get_ib(FakeIB()))
+    with SessionLocal() as db:
+        db.add(MarketCache(symbol="AAPL", price=337.5, bid=337.4,
+                           ask=337.6, updated_at=datetime.now()))
+        db.commit()
+
+    r = client.get("/market/snapshot/AAPL", headers=AUTH)
+    assert r.status_code == 200
+    assert r.json()["price"] == 337.5
+
+
+# ---------------------------------------------------------------------------
+# /option/greeks — DB snapshot served with the market closed, no gateway call
+# ---------------------------------------------------------------------------
+
+def test_option_greeks_serves_db_snapshot(client, monkeypatch):
+    monkeypatch.setattr("src.api.routes.options._is_market_open",
+                        lambda *a, **k: False)
+    monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(FakeIB()))
+    with SessionLocal() as db:
+        db.add(OptionSnapshot(
+            symbol="AAPL 20261219 300 C", conId=12345,
+            delta=0.5, gamma=0.02, theta=-0.1, vega=0.3, implied_vol=0.25,
+            underlying_price=337.0, volume=0, open_interest=0,
+            updated_at=datetime.now()))
+        db.commit()
+
+    r = client.get("/option/greeks", params={
+        "underlying": "AAPL", "expiry": "20261219",
+        "strike": 300, "right": "C"}, headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["delta"] == 0.5
+    assert body["implied_vol"] == 0.25
+
+
+# ---------------------------------------------------------------------------
+# /contract/search
+# ---------------------------------------------------------------------------
+
+def test_contract_search(client, monkeypatch):
+    fake = FakeIB()
+    fake.contract_details = [SimpleNamespace(
+        contract=SimpleNamespace(conId=1, symbol="AAPL", secType="STK",
+                                 exchange="NASDAQ", currency="USD",
+                                 localSymbol="AAPL"),
+        longName="Apple Inc", secIdList=[])]
+    monkeypatch.setattr("src.api.routes.search.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/contract/search", params={"symbol": "AAPL"}, headers=AUTH)
+    assert r.status_code == 200
+    items = r.json()
+    assert len(items) == 1
+    assert items[0]["longName"] == "Apple Inc"
+    assert items[0]["isin"] is None
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+
+def _fake_get_ib(fake):
+    async def _get_ib():
+        return fake
+    return _get_ib

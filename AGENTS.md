@@ -167,12 +167,15 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 | `test_monitor.py` | 39 | Intrinsic/time-value math for puts and calls; expiry date formatting; delta alert filtering, throttling, and cache pruning |
 | `test_rich_helpers.py` | 50 | All Telegram Bot API 10.1 rich message block builders (`text_*`, `html_to_rich`, `cell`, `block_table`, `block_details`, `block_thinking`) |
 | `test_models.py` | 36 | Pydantic model validation for all API response types including `OptionQuoteItem`, `StrikeChainRow`, `OptionChainQuotesResponse`; trade `execId` deduplication; `localSymbol or symbol` fallback |
+| `test_api_routes.py` | 11 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway, contract search |
 
-**Total: 261 tests.**
+**Total: 332 tests.**
 
 ### How to run (host / local development)
 
 The venv at `.venv/` is a thin overlay on top of the system Python installation. The main dependencies (pydantic, sqlalchemy, aiogram, etc.) are installed as **system packages** inside Docker — they are not present in the venv. The venv only adds matplotlib/numpy for chart generation, plus `pytest`.
+
+Route-handler tests additionally require `fastapi`, `ib_async`, `sqlalchemy`, `slowapi`, `httpx` and `pydantic-settings` in the venv (installed for offline route coverage). If they are missing, `tests/test_api_routes.py` skips gracefully and the rest of the suite still runs.
 
 The venv must have `include-system-site-packages = true` in `.venv/pyvenv.cfg` for the tests to find `pydantic`. This is already the case after initial setup. If you ever recreate the venv and tests fail with `ModuleNotFoundError: No module named 'pydantic'`, run:
 
@@ -202,8 +205,8 @@ No Docker stack is required. Tests do not make network requests.
 
 The following components involve live IBKR/DB/Telegram interactions and are outside the scope of the offline suite:
 
-- FastAPI route handlers (`src/api/routes/*.py`) — require a running `ibkr-api` container.
-- Database read/write operations — require a running `ibkr-db` container.
+- Database read/write operations against MariaDB — the route tests use a throwaway SQLite database instead.
+- Live IBKR market-data paths (option greeks/chain quotes hitting the real gateway) — covered in production by `make smoke-test`.
 - Bot command handlers that send Telegram messages — require a running `ibkr-bot` container.
 - The `FlexReporter` and IBKR Flex XML parsing — require valid credentials.
 
