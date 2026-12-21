@@ -289,6 +289,28 @@ def setup_scheduler(scheduler: AsyncIOScheduler, monitor: Monitor):
         id="greeks_cache_refresh",
     )
 
+    # 7b. Pre-alert refresh: 5 minutes before each delta alert, force a
+    # cache refresh so alerts always read data at most ~5 minutes old.
+    # The 22:30 alert is the main beneficiary: the regular refresh stops
+    # at 18:00, but US options are still trading — refreshing at 22:25
+    # fetches them live instead of serving 17:45 snapshots. EU options
+    # stay frozen (market closed; the API serves stale cache when the
+    # live fetch is empty, never overwriting good data with blanks).
+    for idx, time_str in enumerate(DELTA_ALERT_TIMES):
+        try:
+            ah, am = map(int, time_str.split(":"))
+            total = ah * 60 + am - 5
+            scheduler.add_job(
+                monitor.refresh_greeks_cache,
+                "cron",
+                day_of_week="mon-fri",
+                hour=(total // 60) % 24,
+                minute=total % 60,
+                id=f"pre_alert_refresh_{idx}",
+            )
+        except ValueError:
+            pass  # already logged when parsing alert times
+
     # 8. Schedule: DB Cleanup (Daily at 04:00)
     scheduler.add_job(
         monitor.prune_old_snapshots,

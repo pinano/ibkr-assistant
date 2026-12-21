@@ -41,6 +41,7 @@ The API exposes endpoints protected by `X-API-Key`. The bot communicates exclusi
   - Market open (Mon–Fri 09:00–23:00 local TZ): serve from DB if < 60 min old.
   - Market closed: always serve from DB regardless of age.
   - `force_refresh=true` bypasses the cache.
+  - Pre-alert refresh: 5 minutes before each `DELTA_ALERT_TIMES` slot the bot force-refreshes all open options, so delta alerts always read data at most ~5 minutes old (the 22:30 alert covers the US session this way).
 - **Concurrency**: Parallel calls to IBKR are rate-limited with `asyncio.Semaphore(3)` in the bot and `asyncio.Semaphore(5)` in the background refresh job.
 - **24h Session Token Handling & Gateway Restarts**: IBKR server resets invalidate session tokens every 24 hours. IBC in-memory soft restarts (`AUTO_RESTART_TIME`, `TWS_COLD_RESTART`) must remain disabled in `.env.dist`. Daily cold restarts are handled externally at the host/container level via `scripts/ibkr-gateway-restart.sh` (scheduled in host cron at 05:00 local time).
 
