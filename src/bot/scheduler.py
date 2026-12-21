@@ -49,10 +49,13 @@ async def check_and_archive(force_insert: bool = False):
             # 2. DB Operations
             try:
                 with SessionLocal() as session:
-                    # Get previous cash balance for change detection
+                    # Get previous cash balance for change detection.
+                    # Order by id (insertion order) rather than date: the
+                    # auto-increment PK is monotonic even if the clock
+                    # steps backwards or two rows share a timestamp.
                     last_record = (
                         session.query(CashBalance)
-                        .order_by(CashBalance.date.desc())
+                        .order_by(CashBalance.id.desc())
                         .first()
                     )
 
@@ -72,6 +75,18 @@ async def check_and_archive(force_insert: bool = False):
                         excessLiq=summary["ExcessLiquidity"],
                         maintMargin=summary["FullMaintMargin"],
                     )
+
+                    # Data-quality guard: a summary with zero NAV while the
+                    # last record is non-zero means a transient API/gateway
+                    # hiccup returned an empty summary. Skip entirely —
+                    # inserting it would poison the NAV history permanently.
+                    if (last_record is not None and last_record.nav
+                            and float(new_record.nav or 0) == 0.0):
+                        logger.warning(
+                            "Skipping balance insert: summary returned NAV=0 "
+                            "while last record has NAV=%s (transient API "
+                            "hiccup?)", float(last_record.nav))
+                        return
 
                     # Check for alerts using the previous record
                     alerts = []
