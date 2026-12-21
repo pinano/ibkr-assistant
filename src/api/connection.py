@@ -20,11 +20,13 @@ ib.disconnectedEvent += _on_disconnected
 
 
 async def get_ib():
-    if ib.isConnected():
+    # isReady() (not isConnected()): a socket can be connected while the
+    # session handshake is incomplete — requests sent that early would hang.
+    if ib.isReady():
         return ib
     async with _ib_lock:
         # Double-check after acquiring the lock (another coroutine may have reconnected)
-        if ib.isConnected():
+        if ib.isReady():
             return ib
         retries = 3
         delay = 2
@@ -47,4 +49,3 @@ async def get_ib():
                     logger.error("All connection attempts failed.")
                     raise HTTPException(
                         status_code=503, detail="Could not connect to IBKR")
-    return ib

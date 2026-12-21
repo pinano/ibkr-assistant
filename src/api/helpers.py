@@ -25,8 +25,9 @@ from src.config import settings
 
 logger = logging.getLogger("ibkr-api")
 
-_CBOE_CACHE = {}  # {cboe_ticker: (monotonic_ts, data)}
-_CBOE_CACHE_TTL = 180.0  # 3 minutes
+_CBOE_CACHE = {}  # {cboe_ticker: (monotonic_ts, data_or_None)}
+_CBOE_CACHE_TTL = 180.0  # 3 minutes for successful fetches
+_CBOE_MISS_TTL = 60.0  # 1 minute for failed/empty fetches (negative cache)
 
 
 def _clear_cboe_cache():
@@ -48,18 +49,27 @@ async def _fetch_cboe_greeks(ticker: str, expiry: str, strike: float, right: str
 
         now_mono = time.monotonic()
         cached = _CBOE_CACHE.get(cboe_ticker)
-        if cached and (now_mono - cached[0] < _CBOE_CACHE_TTL):
-            data = cached[1]
-        else:
+        data = None
+        if cached:
+            cached_ts, cached_data = cached
+            # Misses (None) expire faster than successful fetches: a delisted
+            # symbol must not trigger a 5s remote fetch on every request.
+            ttl = _CBOE_CACHE_TTL if cached_data is not None else _CBOE_MISS_TTL
+            if now_mono - cached_ts < ttl:
+                data = cached_data
+
+        if data is None:
             async with httpx.AsyncClient(timeout=5.0) as client:
                 r = await client.get(url)
-                if r.status_code != 200:
-                    return None
-                data = r.json()
-            if data and 'data' in data and 'options' in data['data']:
-                _CBOE_CACHE[cboe_ticker] = (now_mono, data)
+                if r.status_code == 200:
+                    fetched = r.json()
+                    if fetched and 'data' in fetched and 'options' in fetched['data']:
+                        data = fetched
+            # Cache both hits and misses: a miss keeps the next requests from
+            # re-fetching the same missing option file for 60 seconds.
+            _CBOE_CACHE[cboe_ticker] = (now_mono, data)
 
-        if not data or 'data' not in data or 'options' not in data['data']:
+        if not data:
             return None
 
         yy_expiry = expiry[2:]
