@@ -13,6 +13,21 @@ logger = logging.getLogger("ibkr-api")
 router = APIRouter()
 
 
+def safe_float(val, default=0.0):
+    """Coerce an IBKR account value to float (AGENTS.md safe_float pattern).
+
+    IBKR can return empty or non-numeric strings for some tags while the
+    account snapshot is still loading; plain float() would raise and turn
+    the whole endpoint into an unhandled 500. Returns `default` for
+    None/NaN/garbage instead.
+    """
+    try:
+        result = float(val)
+    except (TypeError, ValueError):
+        return default
+    return default if math.isnan(result) else result
+
+
 @router.get("/health")
 async def health_check():
     """Liveness probe endpoint."""
@@ -57,8 +72,8 @@ async def get_summary():
     base_curr = net_liq_obj.currency if net_liq_obj else "Unknown"
 
     # Fetch Daily P&L using the pnl() function
-    account_id = client.managedAccounts(
-    )[0] if client.managedAccounts() else ""
+    managed_accounts = client.managedAccounts()
+    account_id = managed_accounts[0] if managed_accounts else ""
     daily_pnl = 0.0
     daily_realized = 0.0
 
@@ -103,25 +118,25 @@ async def get_summary():
         daily_realized = 0.0
 
     return AccountSummary(
-        NetLiquidation=float(get_val('NetLiquidationByCurrency', 'BASE')),
-        AvailableMargin=float(get_val('FullAvailableMargin', base_curr)),
-        Cushion=float(get_val('Cushion', '')),
+        NetLiquidation=safe_float(get_val('NetLiquidationByCurrency', 'BASE')),
+        AvailableMargin=safe_float(get_val('FullAvailableMargin', base_curr)),
+        Cushion=safe_float(get_val('Cushion', '')),
         Currency=base_curr,
-        BuyingPower=float(get_val('BuyingPower', base_curr)),
-        ExcessLiquidity=float(get_val('ExcessLiquidity', base_curr)),
-        FullMaintMargin=float(get_val('MaintMarginReq', base_curr)),
-        EquityWithLoanValue=float(get_val('EquityWithLoanValue', base_curr)),
-        TotalCashValue=float(get_val('TotalCashBalance', 'BASE')),
-        UnrealizedPnL=float(get_val('UnrealizedPnL', 'BASE')),
-        RealizedPnL=float(get_val('RealizedPnL', 'BASE')),
+        BuyingPower=safe_float(get_val('BuyingPower', base_curr)),
+        ExcessLiquidity=safe_float(get_val('ExcessLiquidity', base_curr)),
+        FullMaintMargin=safe_float(get_val('MaintMarginReq', base_curr)),
+        EquityWithLoanValue=safe_float(get_val('EquityWithLoanValue', base_curr)),
+        TotalCashValue=safe_float(get_val('TotalCashBalance', 'BASE')),
+        UnrealizedPnL=safe_float(get_val('UnrealizedPnL', 'BASE')),
+        RealizedPnL=safe_float(get_val('RealizedPnL', 'BASE')),
         DailyPnL=daily_pnl,
         DailyRealizedPnL=daily_realized,
-        StockMarketValue=float(get_val('StockMarketValue', 'BASE')),
-        EUR=float(get_val('CashBalance', 'EUR', fallback_to_base=False)),
-        USD=float(get_val('CashBalance', 'USD', fallback_to_base=False)),
-        GBP=float(get_val('CashBalance', 'GBP', fallback_to_base=False)),
-        CHF=float(get_val('CashBalance', 'CHF', fallback_to_base=False)),
-        SEK=float(get_val('CashBalance', 'SEK', fallback_to_base=False))
+        StockMarketValue=safe_float(get_val('StockMarketValue', 'BASE')),
+        EUR=safe_float(get_val('CashBalance', 'EUR', fallback_to_base=False)),
+        USD=safe_float(get_val('CashBalance', 'USD', fallback_to_base=False)),
+        GBP=safe_float(get_val('CashBalance', 'GBP', fallback_to_base=False)),
+        CHF=safe_float(get_val('CashBalance', 'CHF', fallback_to_base=False)),
+        SEK=safe_float(get_val('CashBalance', 'SEK', fallback_to_base=False))
     )
 
 

@@ -322,3 +322,46 @@ class TestAuthMiddlewareLogic:
 
     def test_none_user_unauthorized(self):
         assert self.is_authorized(None, [123456]) is False
+
+
+# ---------------------------------------------------------------------------
+# Account summary safe_float tests
+# ---------------------------------------------------------------------------
+
+class TestSafeFloat:
+    """Mirror of safe_float in src/api/routes/account.py.
+
+    Guards /account/summary against malformed IBKR values: some tags arrive
+    as empty or non-numeric strings while the account snapshot is still
+    loading, and plain float() would raise an unhandled ValueError (500).
+    """
+
+    def _safe_float(self, val, default=0.0):
+        try:
+            result = float(val)
+        except (TypeError, ValueError):
+            return default
+        if result != result:  # NaN check without importing math
+            return default
+        return result
+
+    def test_numeric_string(self):
+        assert self._safe_float("1234.56") == 1234.56
+
+    def test_integer_value(self):
+        assert self._safe_float(42) == 42.0
+
+    def test_empty_string_returns_default(self):
+        assert self._safe_float("") == 0.0
+
+    def test_garbage_string_returns_default(self):
+        assert self._safe_float("N/A") == 0.0
+
+    def test_none_returns_default(self):
+        assert self._safe_float(None) == 0.0
+
+    def test_nan_returns_default(self):
+        assert self._safe_float(float("nan")) == 0.0
+
+    def test_custom_default(self):
+        assert self._safe_float("bad", default=-1.0) == -1.0
