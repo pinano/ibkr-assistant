@@ -20,7 +20,10 @@ logging.basicConfig(level=logging.INFO)
 # Rate Limiting
 limiter = Limiter(key_func=get_remote_address, default_limits=["30/minute"])
 
-app = FastAPI(title="IBKR API", version="1.0.0")
+# Interactive API docs disabled: /docs and /openapi.json would otherwise be
+# world-readable (verified 2026-12-21) and publish the full API surface —
+# endpoints, parameters and models — of a broker-facing service.
+app = FastAPI(title="IBKR API", version="1.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 app.state.limiter = limiter
 
 
