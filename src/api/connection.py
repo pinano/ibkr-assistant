@@ -20,13 +20,14 @@ ib.disconnectedEvent += _on_disconnected
 
 
 async def get_ib():
-    # isReady() (not isConnected()): a socket can be connected while the
+    # isReady() (not isConnected() alone): a socket can be connected while the
     # session handshake is incomplete — requests sent that early would hang.
-    if ib.isReady():
+    # In ib_async 2.x the ready state lives on the underlying client.
+    if ib.isConnected() and ib.client.isReady():
         return ib
     async with _ib_lock:
         # Double-check after acquiring the lock (another coroutine may have reconnected)
-        if ib.isReady():
+        if ib.isConnected() and ib.client.isReady():
             return ib
         retries = 3
         delay = 2
