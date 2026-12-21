@@ -286,6 +286,14 @@ clean: ## Remove dangling/untagged docker images
 	@echo "Removing dangling images..."
 	docker image prune -f
 
+##@help backup
+## On-demand database dump to backups/ with rotation (default keeps 14).
+## Point-in-time snapshot before risky operations (rebuilds, upgrades).
+## Nightly backups are handled at host level by docker-controller-bot.
+.PHONY: backup
+backup: ## Dump the database to backups/ with rotation (usage: make backup [keep=14])
+	@bash scripts/backup-db.sh "$(keep)"
+
 ##@ Testing
 
 ##@help smoke-test
