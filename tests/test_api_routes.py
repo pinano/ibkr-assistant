@@ -304,6 +304,8 @@ def test_option_greeks_serves_db_snapshot(client, monkeypatch):
     body = r.json()
     assert body["delta"] == 0.5
     assert body["implied_vol"] == 0.25
+    assert body["last_date"] is None      # row has no trade stamp
+    assert body["cache_date"] is not None  # row's own write time is exposed
 
 
 def test_option_greeks_serves_fresh_cache_for_con_id(client, monkeypatch):
@@ -326,6 +328,7 @@ def test_option_greeks_serves_fresh_cache_for_con_id(client, monkeypatch):
     body = r.json()
     assert body["delta"] == 0.5
     assert body["implied_vol"] == 0.25
+    assert body["cache_date"] is not None
 
 
 def test_option_greeks_invalid_right_returns_400(client):

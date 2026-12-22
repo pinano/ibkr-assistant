@@ -66,6 +66,7 @@ def _build_option_greeks_from_snap(snap: OptionSnapshot, right: str, strike: flo
 
     last_price = clean_price(snap.last_price) if (snap.last_price and snap.last_price > 0) else None
     last_date = snap.last_trade_date.strftime("%Y-%m-%d %H:%M:%S") if (snap.last_trade_date and last_price is not None) else None
+    cache_date = snap.updated_at.strftime("%Y-%m-%d %H:%M:%S") if snap.updated_at else None
 
     und_price = clean_price(snap.underlying_price)
     intrinsic = round(calc_option_intrinsic(right, strike, und_price), 4) if (und_price and strike > 0) else None
@@ -98,6 +99,7 @@ def _build_option_greeks_from_snap(snap: OptionSnapshot, right: str, strike: flo
         volume=snap.volume or 0,
         open_interest=snap.open_interest or 0,
         last_date=last_date,
+        cache_date=cache_date,
         market_data_status=statuses["market_data_status"],
         quote_status=statuses["quote_status"],
         greeks_status=statuses["greeks_status"]
@@ -180,6 +182,13 @@ async def get_option_greeks(
             snap = db.query(OptionSnapshot).filter(
                 OptionSnapshot.conId == conId
             ).order_by(OptionSnapshot.updated_at.desc()).first()
+
+        # Capture the row's last-write time BEFORE any refresh below
+        # overwrites it: consumers show '~Xm' (cache age) when the option
+        # has no last-trade stamp.
+        cache_date_pre = (
+            snap.updated_at.strftime("%Y-%m-%d %H:%M:%S")
+            if (snap and snap.updated_at) else None)
 
         # 1. If we still don't have conId, try live positions (if possible)
         if not conId:
@@ -609,6 +618,7 @@ async def get_option_greeks(
                 t_oi is not None and not math.isnan(t_oi) and t_oi >= 0) else 0,
             last_price=last_price,
             last_date=last_date,
+            cache_date=cache_date_pre,
             market_data_status=statuses["market_data_status"],
             quote_status=statuses["quote_status"],
             greeks_status=statuses["greeks_status"]

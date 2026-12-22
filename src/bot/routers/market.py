@@ -593,6 +593,17 @@ async def cmd_delta(m: types.Message):
                                     age_str = f"{age_min}m"
                                 except (ValueError, TypeError):
                                     pass
+                            if not age_str:
+                                # No trade stamp: fall back to the cache row's
+                                # own age, marked '~' to distinguish it.
+                                cache_str = data.get('cache_date')
+                                if cache_str:
+                                    try:
+                                        cache_dt = datetime.strptime(cache_str, "%Y-%m-%d %H:%M:%S")
+                                        age_min = max(0, int((datetime.now() - cache_dt).total_seconds() / 60))
+                                        age_str = f"~{age_min}m"
+                                    except (ValueError, TypeError):
+                                        pass
                     except Exception as e:
                         logger.debug(f"Error fetching greeks for conId={con_id}: {e}")
 
@@ -708,7 +719,7 @@ async def cmd_delta(m: types.Message):
                 option_lines.append(line.strip())
 
             options_text = "\n".join(option_lines)
-            message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}  🟢 abs(Δ) ≤ {settings.DELTA_ALERT_THRESHOLD}  ⚪ no delta\n⚠️ low time value (≤ 1% strike)  ·  age = minutes since last trade; blank = no trade stamp"
+            message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}  🟢 abs(Δ) ≤ {settings.DELTA_ALERT_THRESHOLD}  ⚪ no delta\n⚠️ low time value (≤ 1% strike)  ·  age = min since last trade · ~age = min since cache write · blank = no stamp"
 
             if status_msg:
                 await status_msg.edit_text(message, parse_mode="HTML")

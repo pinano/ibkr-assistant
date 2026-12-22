@@ -115,6 +115,7 @@ class OptionGreeks(BaseModel):
     open_interest: int = 0
     last_price: Optional[float] = None
     last_date: Optional[str] = None
+    cache_date: Optional[str] = None
     market_data_status: Optional[str] = None
     quote_status: Optional[str] = None
     greeks_status: Optional[str] = None

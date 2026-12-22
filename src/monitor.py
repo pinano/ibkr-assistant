@@ -198,6 +198,17 @@ class Monitor:
                             age_str = f"{age_min}m"
                         except (ValueError, TypeError):
                             pass
+                    if not age_str:
+                        # No trade stamp: fall back to the cache row's
+                        # own age, marked '~' to distinguish it.
+                        cache_str = data.get('cache_date')
+                        if cache_str:
+                            try:
+                                cache_dt = datetime.datetime.strptime(cache_str, "%Y-%m-%d %H:%M:%S")
+                                age_min = max(0, int((datetime.datetime.now() - cache_dt).total_seconds() / 60))
+                                age_str = f"~{age_min}m"
+                            except (ValueError, TypeError):
+                                pass
 
                     delta_alerts.append({
                         'con_id': con_id,
@@ -273,7 +284,7 @@ class Monitor:
                     option_lines.append(line.strip())
 
                 options_text = "\n".join(option_lines)
-                message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}\n⚠️ low time value (≤ 1% strike)  ·  age = minutes since last trade; blank = no trade stamp"
+                message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}\n⚠️ low time value (≤ 1% strike)  ·  age = min since last trade · ~age = min since cache write · blank = no stamp"
 
                 await notify_admins(message, parse_mode="HTML")
 
