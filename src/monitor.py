@@ -235,7 +235,7 @@ class Monitor:
                     a['low_tv'] = False
                     if a['intrinsic'] is not None and a['time_value'] is not None:
                         tv_val = f"{a['time_value']:.2f}"
-                        a['tv_str'] = f"tV{tv_val}"
+                        a['tv_str'] = f"t{tv_val}"
                         if a['intrinsic'] > 0 and a['time_value'] <= (0.01 * a['strike']):
                             a['low_tv'] = True
 
@@ -282,7 +282,7 @@ class Monitor:
                     option_lines.append(line.strip())
 
                 options_text = "\n".join(option_lines)
-                message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}\n⚠️ low time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"
+                message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}\n⚠️ low t = time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"
 
                 await notify_admins(message, parse_mode="HTML")
 

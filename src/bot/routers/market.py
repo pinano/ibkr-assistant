@@ -666,7 +666,7 @@ async def cmd_delta(m: types.Message):
                 r['low_tv'] = False
                 if r['intrinsic'] is not None and r['time_value'] is not None:
                     tv_val = f"{r['time_value']:.2f}"
-                    r['tv_str'] = f"tV{tv_val}"
+                    r['tv_str'] = f"t{tv_val}"
                     if r['intrinsic'] > 0 and r['time_value'] <= (0.01 * r['strike']):
                         r['low_tv'] = True
 
@@ -718,7 +718,7 @@ async def cmd_delta(m: types.Message):
                 option_lines.append(line.strip())
 
             options_text = "\n".join(option_lines)
-            message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}  🟢 abs(Δ) ≤ {settings.DELTA_ALERT_THRESHOLD}  ⚪ no delta\n⚠️ low time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"
+            message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}  🟢 abs(Δ) ≤ {settings.DELTA_ALERT_THRESHOLD}  ⚪ no delta\n⚠️ low t = time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"
 
             if status_msg:
                 await status_msg.edit_text(message, parse_mode="HTML")
