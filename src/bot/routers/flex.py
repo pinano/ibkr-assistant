@@ -64,9 +64,9 @@ async def scheduled_flex_report(
                         f"Rescheduled {report_type} Flex Report retry #{retry_count + 1} for {next_run}"
                     )
                     await notify_admins(
-                        f"⚠️ <b>{report_type} Flex Query Failed:</b> {html}\n"
+                        f"⚠️ {report_type} Flex Query Failed: {html}\n"
                         f"It will be retried at {next_run.strftime('%Y-%m-%d %H:%M:%S')} (Retry #{retry_count + 1}/10).",
-                        parse_mode="HTML",
+                        parse_mode=None,
                     )
                     return
                 else:
@@ -74,11 +74,14 @@ async def scheduled_flex_report(
                         f"{report_type} Flex Query failed after 10 retries: {html}"
                     )
                     await notify_admins(
-                        f"⚠️ {report_type} Flex Query Report Error (Failed after 10 attempts): {html}"
+                        f"⚠️ {report_type} Flex Query Report Error (Failed after 10 attempts): {html}",
+                        parse_mode=None,
                     )
                     return
             else:
-                await notify_admins(f"❌ Local {report_type} Flex Query Error: {html}")
+                await notify_admins(
+                    f"❌ Local {report_type} Flex Query Error: {html}", parse_mode=None
+                )
                 return
 
         # Run blocking email sending in a thread
@@ -206,16 +209,19 @@ async def scheduled_flex_report(
                     f"Rescheduled {report_type} Flex Report retry #{retry_count + 1} (due to error) for {next_run}"
                 )
                 await notify_admins(
-                    f"⚠️ <b>{report_type} Flex Query Error:</b> {e}\n"
+                    f"⚠️ {report_type} Flex Query Error: {e}\n"
                     f"It will be retried at {next_run.strftime('%Y-%m-%d %H:%M:%S')} (Retry #{retry_count + 1}/10).",
-                    parse_mode="HTML",
+                    parse_mode=None,
                 )
             else:
                 await notify_admins(
-                    f"⚠️ {report_type} Flex Query System Error (Failed after 10 attempts): {e}"
+                    f"⚠️ {report_type} Flex Query System Error (Failed after 10 attempts): {e}",
+                    parse_mode=None,
                 )
         else:
-            await notify_admins(f"❌ Local {report_type} Flex Query Exception: {e}")
+            await notify_admins(
+                f"❌ Local {report_type} Flex Query Exception: {e}", parse_mode=None
+            )
 
 
 @router.message(Command("flex", ignore_case=True))
@@ -234,13 +240,21 @@ async def cmd_flex(m: types.Message):
             return
 
         local_date = arg
-        # Basic validation
+        # Basic format validation
         if not (len(local_date) == 8 and local_date.isdigit()):
             await m.answer(
                 "❌ Invalid format. Use /flex YYYYMMDD (e.g. /flex 20251229) or /flex monthly"
             )
             return
-        await m.answer(f"Processing local report for {local_date}.xml ... ⏳")
+        # Validate it is a real calendar date
+        try:
+            datetime.strptime(local_date, "%Y%m%d")
+        except ValueError:
+            await m.answer(
+                f"❌ {local_date} is not a valid calendar date. Use /flex YYYYMMDD"
+            )
+            return
+        await m.answer(f"Processing Flex Query for {local_date} ... ⏳")
         await scheduled_flex_report(local_date=local_date)
     else:
         await m.answer("Generating Daily Flex Query Report... ⏳")

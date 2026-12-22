@@ -1,8 +1,10 @@
 # flex.py
 import os
 import ssl
+import time
 import smtplib
 import re
+import requests
 import xml.etree.ElementTree as ET
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -94,6 +96,59 @@ def parse_dividend_description(description: str, total_amount: float):
     return qty, rate, concept
 
 
+def available_archives(directory, limit=5):
+    """Return the most recent archived Flex Query XML filenames (newest first)."""
+    try:
+        files = [f for f in os.listdir(directory) if f.endswith('.xml')]
+    except OSError:
+        return []
+    files.sort(reverse=True)
+    return files[:limit]
+
+
+def build_flex_params(token, query_id, from_date=None, to_date=None):
+    """Build SendRequest query params, with optional fd/td date-range override.
+
+    IBKR Flex Web Service v3: fd/td (YYYYMMDD) must be sent together and
+    override the date range defined in the query template.
+    """
+    params = {"v": "3", "t": token, "q": str(query_id)}
+    if from_date and to_date:
+        params["fd"] = from_date
+        params["td"] = to_date
+    return params
+
+
+def download_flex(token, query_id, from_date=None, to_date=None):
+    """Two-step Flex Web Service download (SendRequest + GetStatement polling)
+    with an optional date-range override (fd/td, YYYYMMDD)."""
+    response = requests.get(
+        ibflex_client.REQUEST_URL,
+        params=build_flex_params(token, query_id, from_date, to_date),
+        headers={"user-agent": "Java"},
+        timeout=30,
+    )
+    stmt_access = ibflex_client.parse_stmt_response(response)
+    if isinstance(stmt_access, ibflex_client.StatementError):
+        raise ibflex_client.ResponseCodeError(
+            stmt_access.ErrorCode,
+            stmt_access.ErrorMessage,
+        )
+
+    # Poll GetStatement until the report is ready (5s / 10s backoff)
+    status = 0
+    while status is not True:
+        time.sleep(status)
+        response = requests.get(
+            stmt_access.Url or ibflex_client.STMT_URL,
+            params={"v": "3", "t": token, "q": stmt_access.ReferenceCode},
+            headers={"user-agent": "Java"},
+            timeout=30,
+        )
+        status = ibflex_client.check_statement_response(response)
+    return response.content
+
+
 class FlexReporter:
     @staticmethod
     def run_report(token=None, query_id=None,
@@ -108,23 +163,43 @@ class FlexReporter:
 
         try:
             # 1. Fetch Data
+            from_archive = False
             if local_date:
-                try:
-                    dirname = os.path.dirname(__file__)
-                    file_path = os.path.join(
-                        dirname, f'../flex_queries/{local_date}.xml')
-                    with open(file_path, 'rb') as f:
-                        response = f.read()
-                    html.append(f"<!-- Loaded local report: {local_date}.xml -->")
-
+                # Serve from the local archive when available; otherwise
+                # download the report for that date from the Flex Web Service
+                dirname = os.path.dirname(__file__)
+                file_path = os.path.join(
+                    dirname, f'../flex_queries/{local_date}.xml')
+                if os.path.exists(file_path):
+                    from_archive = True
                     try:
+                        with open(file_path, 'rb') as f:
+                            response = f.read()
+                        html.append(
+                            f"<!-- Loaded archived report: {local_date}.xml -->")
+
+                        try:
+                            tree = ET.ElementTree(ET.fromstring(response))
+                            root = tree.getroot()
+                        except Exception as e:
+                            return f"Error parsing local XML: {e}", None, None, [], None
+
+                    except Exception as e:
+                        return f"Error reading local file {local_date}.xml: {e}", None, None, [], None
+                else:
+                    try:
+                        response = download_flex(
+                            token, query_id,
+                            from_date=local_date, to_date=local_date)
+                        html.append(
+                            f"<!-- Downloaded report for {local_date} from Flex Web Service -->")
                         tree = ET.ElementTree(ET.fromstring(response))
                         root = tree.getroot()
                     except Exception as e:
-                        return f"Error parsing local XML: {e}", None, None, [], None
-
-                except Exception as e:
-                    return f"Error reading local file {local_date}.xml: {e}", None, None, [], None
+                        archives = available_archives(
+                            os.path.join(dirname, '../flex_queries'))
+                        hint = f" Available archives: {', '.join(archives)}." if archives else ""
+                        return f"Error downloading Flex Query for {local_date}: {e}. {hint}", None, None, [], None
             else:
                 try:
                     response = ibflex_client.download(token, query_id)
@@ -133,9 +208,9 @@ class FlexReporter:
                 except Exception as e:
                     return f"Error downloading/parsing Flex Query: {e}", None, None, [], None
 
-            # 2. Archiving (Only if not local)
-            archive_status = "Skipped (Local)"
-            if not local_date:
+            # 2. Archiving (only when downloaded — scheduled runs and /flex <date>)
+            archive_status = "Skipped (read from archive)"
+            if not from_archive:
                 try:
                     archive_dir = '/app/flex_queries'
                     os.makedirs(archive_dir, exist_ok=True)
@@ -390,7 +465,8 @@ class FlexReporter:
             ssl_context = ssl.create_default_context()
             server = smtplib.SMTP(
                 settings.EMAIL_SMTP_SERVER,
-                settings.EMAIL_SMTP_PORT)
+                settings.EMAIL_SMTP_PORT,
+                timeout=30)
             server.starttls(context=ssl_context)
             server.login(
                 settings.EMAIL_SMTP_USER,

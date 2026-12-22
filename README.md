@@ -141,7 +141,7 @@ The project uses a `Makefile` for lifecycle management:
 | `/delta` | On-demand delta check for short option positions (Calls+, Puts-) |
 | `/flex` | Manually trigger daily Flex Query report |
 | `/flex monthly` | Manually trigger monthly Flex Query report |
-| `/flex YYYYMMDD` | Reprocess a previously archived XML file |
+| `/flex YYYYMMDD` | Generate the daily report for a past date (up to 365 days back; served from the local archive when available) |
 | `/help` | Show available commands |
 
 ### 🔌 REST API Endpoints
