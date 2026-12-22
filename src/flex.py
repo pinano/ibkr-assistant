@@ -96,6 +96,12 @@ def parse_dividend_description(description: str, total_amount: float):
     return qty, rate, concept
 
 
+def archive_path(local_date):
+    """Return the expected local archive path for a Flex report date (YYYYMMDD)."""
+    dirname = os.path.dirname(__file__)
+    return os.path.join(dirname, f'../flex_queries/{local_date}.xml')
+
+
 def available_archives(directory, limit=5):
     """Return the most recent archived Flex Query XML filenames (newest first)."""
     try:
@@ -167,9 +173,7 @@ class FlexReporter:
             if local_date:
                 # Serve from the local archive when available; otherwise
                 # download the report for that date from the Flex Web Service
-                dirname = os.path.dirname(__file__)
-                file_path = os.path.join(
-                    dirname, f'../flex_queries/{local_date}.xml')
+                file_path = archive_path(local_date)
                 if os.path.exists(file_path):
                     from_archive = True
                     try:
@@ -196,8 +200,7 @@ class FlexReporter:
                         tree = ET.ElementTree(ET.fromstring(response))
                         root = tree.getroot()
                     except Exception as e:
-                        archives = available_archives(
-                            os.path.join(dirname, '../flex_queries'))
+                        archives = available_archives(os.path.dirname(file_path))
                         hint = f" Available archives: {', '.join(archives)}." if archives else ""
                         return f"Error downloading Flex Query for {local_date}: {e}. {hint}", None, None, [], None
             else:

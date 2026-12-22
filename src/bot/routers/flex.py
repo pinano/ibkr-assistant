@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from datetime import datetime, timedelta
 
 from aiogram import Router, types
@@ -21,7 +22,7 @@ from src.bot.rich import (
     text_plain,
 )
 from src.config import settings
-from src.flex import FlexReporter
+from src.flex import FlexReporter, archive_path
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ async def scheduled_flex_report(
                         f"It will be retried at {next_run.strftime('%Y-%m-%d %H:%M:%S')} (Retry #{retry_count + 1}/10).",
                         parse_mode=None,
                     )
-                    return
+                    return False
                 else:
                     logger.error(
                         f"{report_type} Flex Query failed after 10 retries: {html}"
@@ -77,12 +78,12 @@ async def scheduled_flex_report(
                         f"⚠️ {report_type} Flex Query Report Error (Failed after 10 attempts): {html}",
                         parse_mode=None,
                     )
-                    return
+                    return False
             else:
                 await notify_admins(
                     f"❌ Local {report_type} Flex Query Error: {html}", parse_mode=None
                 )
-                return
+                return False
 
         # Run blocking email sending in a thread
         project_prefix = settings.PROJECT_NAME.upper()
@@ -191,6 +192,7 @@ async def scheduled_flex_report(
         blocks.append(block_paragraph(text_concat(*meta_spans)))
 
         await notify_admins_rich(blocks)
+        return True
     except Exception as e:
         logger.error(f"{report_type} Scheduler/Report Error: {e}")
         if not local_date:
@@ -213,15 +215,48 @@ async def scheduled_flex_report(
                     f"It will be retried at {next_run.strftime('%Y-%m-%d %H:%M:%S')} (Retry #{retry_count + 1}/10).",
                     parse_mode=None,
                 )
+                return False
             else:
                 await notify_admins(
                     f"⚠️ {report_type} Flex Query System Error (Failed after 10 attempts): {e}",
                     parse_mode=None,
                 )
+                return False
         else:
             await notify_admins(
                 f"❌ Local {report_type} Flex Query Exception: {e}", parse_mode=None
             )
+            return False
+
+
+FLEX_TASK_TIMEOUT = 300  # seconds — hard cap so the status message never dangles
+
+
+async def run_flex_with_status(m: types.Message, coro, label: str):
+    """Run a flex report task and always report the outcome by editing the
+    status message — success, failure, or timeout."""
+    status = await m.answer(f"⏳ Processing {label} ...")
+    try:
+        ok = await asyncio.wait_for(coro, timeout=FLEX_TASK_TIMEOUT)
+    except asyncio.TimeoutError:
+        logger.error(
+            f"Flex task '{label}' timed out after {FLEX_TASK_TIMEOUT}s"
+        )
+        await status.edit_text(
+            f"⚠️ {label} timed out after {FLEX_TASK_TIMEOUT} s. "
+            "It may still complete in the background — check the bot logs.",
+            parse_mode=None,
+        )
+        return
+    if ok:
+        await status.edit_text(
+            f"✅ {label} generated — details sent above.", parse_mode=None
+        )
+    else:
+        await status.edit_text(
+            f"⚠️ {label} failed — see the error above or check the bot logs.",
+            parse_mode=None,
+        )
 
 
 @router.message(Command("flex", ignore_case=True))
@@ -233,9 +268,13 @@ async def cmd_flex(m: types.Message):
     if len(args) > 1:
         arg = args[1].lower().strip()
         if arg == "monthly":
-            await m.answer("Generating Monthly Flex Query Report... ⏳")
-            await scheduled_flex_report(
-                query_id=settings.IB_FLEX_MONTHLY_QUERY_ID, report_type="Monthly"
+            await run_flex_with_status(
+                m,
+                scheduled_flex_report(
+                    query_id=settings.IB_FLEX_MONTHLY_QUERY_ID,
+                    report_type="Monthly",
+                ),
+                "Monthly Flex Query report (📥 downloading from IBKR)",
             )
             return
 
@@ -254,10 +293,18 @@ async def cmd_flex(m: types.Message):
                 f"❌ {local_date} is not a valid calendar date. Use /flex YYYYMMDD"
             )
             return
-        await m.answer(f"Processing Flex Query for {local_date} ... ⏳")
-        await scheduled_flex_report(local_date=local_date)
+        await run_flex_with_status(
+            m,
+            scheduled_flex_report(local_date=local_date),
+            f"Flex Query report for {local_date} "
+            + ("📂 (local archive)" if os.path.exists(archive_path(local_date))
+               else "📥 (downloading from IBKR)"),
+        )
     else:
-        await m.answer("Generating Daily Flex Query Report... ⏳")
-        await scheduled_flex_report(
-            query_id=settings.IB_FLEX_DAILY_QUERY_ID, report_type="Daily"
+        await run_flex_with_status(
+            m,
+            scheduled_flex_report(
+                query_id=settings.IB_FLEX_DAILY_QUERY_ID, report_type="Daily"
+            ),
+            "Daily Flex Query report (📥 downloading from IBKR)",
         )

@@ -39,6 +39,11 @@ def available_archives(directory, limit=5):
     return files[:limit]
 
 
+def archive_path(dirname, local_date):
+    """Inline replica of src/flex.py archive_path()."""
+    return os.path.join(dirname, f'../flex_queries/{local_date}.xml')
+
+
 # ---------------------------------------------------------------------------
 # build_flex_params tests
 # ---------------------------------------------------------------------------
@@ -106,3 +111,25 @@ class TestAvailableArchives:
         (tmp_path / "20261217.xml.bak").write_text("<xml/>")
         result = available_archives(str(tmp_path))
         assert result == ["20261218.xml"]
+
+
+# ---------------------------------------------------------------------------
+# archive_path tests
+# ---------------------------------------------------------------------------
+
+class TestArchivePath:
+    """Tests for local archive path construction."""
+
+    def test_points_to_flex_queries_dir(self):
+        src_dir = os.path.join(os.sep, "app", "src")
+        path = archive_path(src_dir, "20261221")
+        assert path == os.path.join(src_dir, "..", "flex_queries", "20261221.xml")
+
+    def test_parent_matches_available_archives_dir(self):
+        # The router's existence check and the error-hint listing must
+        # point at the same folder.
+        src_dir = os.path.join(os.sep, "app", "src")
+        path = archive_path(src_dir, "20261221")
+        assert os.path.dirname(os.path.abspath(path)) == os.path.abspath(
+            os.path.join(src_dir, "..", "flex_queries")
+        )

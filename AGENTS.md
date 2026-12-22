@@ -165,7 +165,7 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 | File | Tests | What is covered |
 |---|---|---|
 | `test_parsing.py` | 80 | `parse_symbol`, `parse_osi_symbol`, `parse_european_symbol`, `resolve_colon_prefix`, `greeks_are_valid`, `snap_is_valid`, `calc_option_intrinsic`, `calc_option_extrinsic`, `calc_moneyness_pct`, `filter_strikes_window` |
-| `test_flex.py` | 10 | Flex Web Service `SendRequest` param construction (`fd`/`td` date-range override) and local Flex Query archive listing (`available_archives`) |
+| `test_flex.py` | 12 | Flex Web Service `SendRequest` param construction (`fd`/`td` date-range override), local Flex Query archive listing (`available_archives`) and archive path construction (`archive_path`) |
 | `test_helpers.py` | 37 | `_is_market_open()` weekday/hour logic; CBOE option ID string construction; `val_or_zero()` coercion; CBOE TTL cache; strike normalization; period stats aggregation; auth gating |
 | `test_account.py` | 22 | Exchange→prefix resolution for EUR/GBP/CHF options; `get_val()` tag/currency/BASE fallback logic |
 | `test_monitor.py` | 39 | Intrinsic/time-value math for puts and calls; expiry date formatting; delta alert filtering, throttling, and cache pruning |
@@ -174,7 +174,7 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 | `test_contracts.py` | 6 | IBKR qualification helpers: contract-details fallback (conId re-qualification, 100x multiplier and currency preference, no-match → None) and SMART-first stock underlying with exchange hint |
 | `test_api_routes.py` | 20 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway, contract search including `EPA:RMS` colon-prefix resolution, portfolio greeks aggregation (short-position sign flip, missing-data handling) and short-option expiry/pin-risk warnings |
 
-**Total: 361 tests.**
+**Total: 363 tests.**
 
 ### How to run (host / local development)
 
