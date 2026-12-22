@@ -542,6 +542,7 @@ async def cmd_delta(m: types.Message):
                 age_str = ""
                 last_price = None
                 underlying_price = None
+                raw_mid = None
 
                 async with semaphore:
                     try:

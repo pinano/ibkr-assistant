@@ -374,30 +374,36 @@ def setup_scheduler(scheduler: AsyncIOScheduler, monitor: Monitor):
     #    EU options 09:00-17:45 CET and US options 15:00-21:45 CET (the US
     #    window starts 30 min before the US open; runs outside a session are
     #    skipped by the market filter in refresh_greeks_cache).
+    #    The market filter is passed via kwargs: a lambda would hide the
+    #    coroutine from APScheduler, which would run it in the thread pool
+    #    and drop the returned coroutine (never awaited, no refresh).
     scheduler.add_job(
-        lambda: monitor.refresh_greeks_cache(markets="eu"),
+        monitor.refresh_greeks_cache,
         "cron",
         day_of_week="mon-fri",
         hour="9-17",
         minute="*/15",
         id="greeks_cache_refresh_eu",
+        kwargs={"markets": "eu"},
     )
     scheduler.add_job(
-        lambda: monitor.refresh_greeks_cache(markets="us"),
+        monitor.refresh_greeks_cache,
         "cron",
         day_of_week="mon-fri",
         hour="15-21",
         minute="*/15",
         id="greeks_cache_refresh_us",
+        kwargs={"markets": "us"},
     )
 
     # 7b. Pre-alert refresh: 5 minutes before each delta alert, force a
     # cache refresh so alerts always read data at most ~5 minutes old.
-    # The 22:30 alert is the main beneficiary: the regular refresh stops
-    # at 18:00, but US options are still trading — refreshing at 22:25
-    # fetches them live instead of serving 17:45 snapshots. EU options
-    # stay frozen (market closed; the API serves stale cache when the
-    # live fetch is empty, never overwriting good data with blanks).
+    # The 22:30 alert is the main beneficiary: the regular US refresh
+    # window ends at 21:45, but US options are still trading — refreshing
+    # at 22:25 fetches them live instead of serving 21:45 snapshots.
+    # EU options stay frozen (market closed; the API serves stale cache
+    # when the live fetch is empty, never overwriting good data with
+    # blanks).
     for idx, time_str in enumerate(DELTA_ALERT_TIMES):
         try:
             ah, am = map(int, time_str.split(":"))
