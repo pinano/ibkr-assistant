@@ -306,6 +306,50 @@ def test_option_greeks_serves_db_snapshot(client, monkeypatch):
     assert body["implied_vol"] == 0.25
 
 
+def test_option_greeks_serves_fresh_cache_for_con_id(client, monkeypatch):
+    """Bot calls always pass conId: the cache policy must apply to them too."""
+    monkeypatch.setattr("src.api.routes.options._is_market_open",
+                        lambda *a, **k: True)
+    monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(FakeIB()))
+    with SessionLocal() as db:
+        db.add(OptionSnapshot(
+            symbol="AAPL 20261219 400 C", conId=23456,
+            delta=0.5, gamma=0.02, theta=-0.1, vega=0.3, implied_vol=0.25,
+            underlying_price=337.0, volume=0, open_interest=0,
+            updated_at=datetime.now()))
+        db.commit()
+
+    r = client.get("/option/greeks", params={
+        "underlying": "AAPL", "expiry": "20261219",
+        "strike": 400, "right": "C", "conId": 23456}, headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["delta"] == 0.5
+    assert body["implied_vol"] == 0.25
+
+
+def test_option_greeks_force_refresh_falls_back_to_stale_cache(client, monkeypatch):
+    """Live fetch fails with force_refresh=true: serve the stale snapshot."""
+    monkeypatch.setattr("src.api.routes.options._is_market_open",
+                        lambda *a, **k: True)
+    monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(FakeIB()))
+    with SessionLocal() as db:
+        db.add(OptionSnapshot(
+            symbol="AAPL 20261219 450 C", conId=34567,
+            delta=0.5, gamma=0.02, theta=-0.1, vega=0.3, implied_vol=0.25,
+            underlying_price=337.0, volume=0, open_interest=0,
+            updated_at=datetime.now() - timedelta(hours=2)))
+        db.commit()
+
+    r = client.get("/option/greeks", params={
+        "underlying": "AAPL", "expiry": "20261219",
+        "strike": 450, "right": "C", "conId": 34567,
+        "force_refresh": "true"}, headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["delta"] == 0.5
+
+
 # ---------------------------------------------------------------------------
 # /contract/search
 # ---------------------------------------------------------------------------

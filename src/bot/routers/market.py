@@ -550,7 +550,10 @@ async def cmd_delta(m: types.Message):
                             'expiry': expiry,
                             'strike': strike,
                             'right': right,
-                            'conId': con_id
+                            'conId': con_id,
+                            # On-demand check: always hit the live sources for
+                            # the freshest data (stale cache only as fallback)
+                            'force_refresh': 'true'
                         }
                         r = await client.get(
                             f"{settings.WEB_SERVICE_URL}/option/greeks",

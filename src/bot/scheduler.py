@@ -370,15 +370,25 @@ def setup_scheduler(scheduler: AsyncIOScheduler, monitor: Monitor):
         except ValueError:
             logger.error(f"Invalid alert time format: {time_str}")
 
-    # 7. Schedule: Greeks Cache Refresh (European Hours)
-    # Mon-Fri 09:00-18:00 every 15 mins
+    # 7. Schedule: Greeks Cache Refresh — two windows matching market sessions:
+    #    EU options 09:00-17:45 CET and US options 15:00-21:45 CET (the US
+    #    window starts 30 min before the US open; runs outside a session are
+    #    skipped by the market filter in refresh_greeks_cache).
     scheduler.add_job(
-        monitor.refresh_greeks_cache,
+        lambda: monitor.refresh_greeks_cache(markets="eu"),
         "cron",
         day_of_week="mon-fri",
-        hour="9-18",
+        hour="9-17",
         minute="*/15",
-        id="greeks_cache_refresh",
+        id="greeks_cache_refresh_eu",
+    )
+    scheduler.add_job(
+        lambda: monitor.refresh_greeks_cache(markets="us"),
+        "cron",
+        day_of_week="mon-fri",
+        hour="15-21",
+        minute="*/15",
+        id="greeks_cache_refresh_us",
     )
 
     # 7b. Pre-alert refresh: 5 minutes before each delta alert, force a

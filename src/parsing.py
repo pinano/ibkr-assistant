@@ -484,25 +484,16 @@ def calc_bs_greeks(
     }
 
 
-def is_market_open_for_symbol(
+def market_class_for_symbol(
     symbol: Optional[str] = None,
     exchange: Optional[str] = None,
     currency: Optional[str] = None,
-    ref_dt: Optional[datetime] = None,
-) -> bool:
+) -> str:
     """
-    Check if the regular trading market session is currently open for a given instrument.
+    Classify an instrument into a market class: "uk", "eu" or "us".
 
-    Market session definitions:
-    - US markets (USD, SMART, CBOE, AMEX, NASDAQ, NYSE, ISLAND): Mon-Fri 09:30-16:00 US/Eastern
-    - UK markets (GBP, LSE, .L): Mon-Fri 08:00-16:30 Europe/London
-    - EU markets (EUR, CHF, EUREX, DTB, SBF, EURONEXT, .PA, .AS, .MC, etc.): Mon-Fri 09:00-17:30 Europe/Paris
+    Mirrors the session definitions used by is_market_open_for_symbol.
     """
-    if ref_dt is None:
-        ref_dt = datetime.now(timezone.utc)
-    elif ref_dt.tzinfo is None:
-        ref_dt = ref_dt.replace(tzinfo=timezone.utc)
-
     sym_upper = (symbol or "").upper().strip()
     exch_upper = (exchange or "").upper().strip()
     curr_upper = (currency or "").upper().strip()
@@ -531,15 +522,40 @@ def is_market_open_for_symbol(
         or sym_upper.startswith(("P HMI", "C HMI", "P OESX", "C OESX"))
         or first_token_clean in eu_tickers
     )
-    is_us = (
-        curr_upper == "USD"
-        or exch_upper in ("SMART", "CBOE", "AMEX", "NASDAQ", "NYSE", "ISLAND", "BATS", "BOX", "MIAX", "PHLX", "ISE", "EDGX")
-    )
 
     if is_uk:
+        return "uk"
+    elif is_eu:
+        return "eu"
+    else:
+        return "us"
+
+
+def is_market_open_for_symbol(
+    symbol: Optional[str] = None,
+    exchange: Optional[str] = None,
+    currency: Optional[str] = None,
+    ref_dt: Optional[datetime] = None,
+) -> bool:
+    """
+    Check if the regular trading market session is currently open for a given instrument.
+
+    Market session definitions:
+    - US markets (USD, SMART, CBOE, AMEX, NASDAQ, NYSE, ISLAND): Mon-Fri 09:30-16:00 US/Eastern
+    - UK markets (GBP, LSE, .L): Mon-Fri 08:00-16:30 Europe/London
+    - EU markets (EUR, CHF, EUREX, DTB, SBF, EURONEXT, .PA, .AS, .MC, etc.): Mon-Fri 09:00-17:30 Europe/Paris
+    """
+    if ref_dt is None:
+        ref_dt = datetime.now(timezone.utc)
+    elif ref_dt.tzinfo is None:
+        ref_dt = ref_dt.replace(tzinfo=timezone.utc)
+
+    market_class = market_class_for_symbol(symbol, exchange, currency)
+
+    if market_class == "uk":
         dt = ref_dt.astimezone(ZoneInfo("Europe/London"))
         return dt.weekday() < 5 and (time(8, 0) <= dt.time() < time(16, 30))
-    elif is_eu and not is_us:
+    elif market_class == "eu":
         dt = ref_dt.astimezone(ZoneInfo("Europe/Paris"))
         return dt.weekday() < 5 and (time(9, 0) <= dt.time() < time(17, 30))
     else:

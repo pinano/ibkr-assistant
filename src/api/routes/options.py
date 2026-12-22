@@ -171,6 +171,12 @@ async def get_option_greeks(
                 conId = snap.conId
                 logger.info(
                     f"Resolved conId={conId} from database snapshot for {underlying} {expiry}")
+        else:
+            # Bot calls (delta checks, alerts) always pass conId: resolve the
+            # snapshot directly so the cache policy below applies to them too.
+            snap = db.query(OptionSnapshot).filter(
+                OptionSnapshot.conId == conId
+            ).order_by(OptionSnapshot.updated_at.desc()).first()
 
         # 1. If we still don't have conId, try live positions (if possible)
         if not conId:
@@ -605,6 +611,14 @@ async def get_option_greeks(
         )
 
     except Exception as e:
+        # Live fetch failed (gateway down, qualification error, ...). Prefer
+        # the stale snapshot over dropping the contract entirely — this keeps
+        # /delta and scheduled alerts complete when IBKR is unreachable.
+        if snap is not None:
+            logger.warning(
+                f"Live fetch failed for {underlying} {expiry} {strike} {right}: {e}. "
+                f"Serving stale cached snapshot instead")
+            return _build_option_greeks_from_snap(snap, right, strike)
         if isinstance(e, HTTPException):
             raise e
         logger.error(

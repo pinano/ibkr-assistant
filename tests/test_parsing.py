@@ -33,6 +33,7 @@ from src.parsing import (
     select_best_option_chain,
     calc_bs_greeks,
     is_market_open_for_symbol,
+    market_class_for_symbol,
     determine_market_statuses,
 )
 
@@ -795,6 +796,30 @@ class TestIsMarketOpenForSymbol:
         # Wednesday 2026-09-09 17:00 UTC = 18:00 BST (Closed: closes at 16:30 BST)
         dt_closed = datetime(2026, 9, 9, 17, 0, tzinfo=timezone.utc)
         assert is_market_open_for_symbol(symbol="BATS.L", exchange="LSE", currency="GBP", ref_dt=dt_closed) is False
+
+
+class TestMarketClassForSymbol:
+    """Tests for market_class_for_symbol: uk/eu/us classification."""
+
+    def test_us_by_symbol_and_currency(self):
+        assert market_class_for_symbol(symbol="ASTS") == "us"
+        assert market_class_for_symbol(symbol="AAPL", exchange="SMART", currency="USD") == "us"
+
+    def test_eu_by_dot_suffix(self):
+        assert market_class_for_symbol(symbol="SAN.MC") == "eu"
+        assert market_class_for_symbol(symbol="ASML.AS") == "eu"
+
+    def test_eu_by_known_ticker_and_currency(self):
+        assert market_class_for_symbol(symbol="ESTX50", exchange="EUREX", currency="EUR") == "eu"
+        assert market_class_for_symbol(symbol="RMS", currency="EUR") == "eu"
+
+    def test_uk_by_suffix_and_currency(self):
+        assert market_class_for_symbol(symbol="BATS.L", exchange="LSE", currency="GBP") == "uk"
+        assert market_class_for_symbol(symbol="SHEL", currency="GBP") == "uk"
+
+    def test_empty_and_unknown_default_to_us(self):
+        assert market_class_for_symbol() == "us"
+        assert market_class_for_symbol(symbol="UNKNOWN", exchange="SMART") == "us"
 
 
 class TestDetermineMarketStatuses:

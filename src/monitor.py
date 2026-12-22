@@ -4,6 +4,7 @@ import httpx
 import datetime
 
 from src.config import settings
+from src.parsing import is_market_open_for_symbol, market_class_for_symbol
 
 logger = logging.getLogger("ibkr-monitor")
 
@@ -288,12 +289,18 @@ class Monitor:
         except Exception as e:
             logger.error(f"Error in check_alerts: {e}", exc_info=True)
 
-    async def refresh_greeks_cache(self):
+    async def refresh_greeks_cache(self, markets=None):
         """
         Periodically triggered job to force-refresh the Greeks cache for all open options.
         Target: European options (but we do all for completeness).
+
+        Args:
+            markets: Optional market class filter ("eu" or "us"). When set,
+                only options in that market class AND with their market
+                currently open are refreshed. None refreshes everything.
         """
-        logger.info("Executing periodic Greeks cache refresh...")
+        logger.info("Executing periodic Greeks cache refresh..."
+                    + (f" (markets={markets})" if markets else ""))
         from src.config import settings
 
         # We need a dedicated client or use one-off
@@ -325,6 +332,18 @@ class Monitor:
                     async def refresh_one(opt):
                         async with semaphore:
                             symbol_name = opt.get('underlying', 'unknown')
+
+                            # Market filter (scheduled windows only): skip
+                            # options whose classified market doesn't match
+                            # or is closed — their data is frozen, there is
+                            # nothing to refresh. Pre-alert refreshes stay
+                            # unfiltered so alerts always get a fresh write.
+                            if markets:
+                                if market_class_for_symbol(symbol_name) != markets:
+                                    return True
+                                if not is_market_open_for_symbol(symbol=symbol_name):
+                                    return True
+
                             # Single attempt - let the API handle retries internally
                             try:
                                 params = {

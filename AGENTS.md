@@ -40,7 +40,9 @@ The API exposes endpoints protected by `X-API-Key`. The bot communicates exclusi
 - **Caching strategy**: Greeks are cached in `option_snapshots` DB table.
   - Market open (Mon–Fri 09:00–23:00 local TZ): serve from DB if < 60 min old.
   - Market closed: always serve from DB regardless of age.
-  - `force_refresh=true` bypasses the cache.
+  - Bot calls (`/delta`, alerts) always pass `conId`: the cache lookup resolves the snapshot by `conId` when present (LIKE pattern otherwise), so the policy above applies to every caller.
+  - `force_refresh=true` bypasses the cache. `/delta` always sends it (freshest data on demand); if the live fetch then fails, the stale DB snapshot is served instead of an error so no contract is dropped from the output.
+  - Scheduled refresh: two market-aware windows — EU options 09:00–17:45 and US options 15:00–21:45 (Mon–Fri, every 15 min). Each run skips options whose market class (EU/US) does not match the window or whose market is closed.
   - Pre-alert refresh: 5 minutes before each `DELTA_ALERT_TIMES` slot the bot force-refreshes all open options, so delta alerts always read data at most ~5 minutes old (the 22:30 alert covers the US session this way).
 - **Concurrency**: Parallel calls to IBKR are rate-limited with `asyncio.Semaphore(3)` in the bot and `asyncio.Semaphore(5)` in the background refresh job.
 - **24h Session Token Handling & Gateway Restarts**: IBKR server resets invalidate session tokens every 24 hours. IBC in-memory soft restarts (`AUTO_RESTART_TIME`, `TWS_COLD_RESTART`) must remain disabled in `.env.dist`. Daily cold restarts are handled externally at the host/container level via `scripts/ibkr-gateway-restart.sh` (scheduled in host cron at 05:00 local time).
@@ -164,7 +166,7 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 
 | File | Tests | What is covered |
 |---|---|---|
-| `test_parsing.py` | 80 | `parse_symbol`, `parse_osi_symbol`, `parse_european_symbol`, `resolve_colon_prefix`, `greeks_are_valid`, `snap_is_valid`, `calc_option_intrinsic`, `calc_option_extrinsic`, `calc_moneyness_pct`, `filter_strikes_window` |
+| `test_parsing.py` | 85 | `parse_symbol`, `parse_osi_symbol`, `parse_european_symbol`, `resolve_colon_prefix`, `greeks_are_valid`, `snap_is_valid`, `calc_option_intrinsic`, `calc_option_extrinsic`, `calc_moneyness_pct`, `filter_strikes_window`, `is_market_open_for_symbol`, `market_class_for_symbol` |
 | `test_flex.py` | 12 | Flex Web Service `SendRequest` param construction (`fd`/`td` date-range override), local Flex Query archive listing (`available_archives`) and archive path construction (`archive_path`) |
 | `test_helpers.py` | 37 | `_is_market_open()` weekday/hour logic; CBOE option ID string construction; `val_or_zero()` coercion; CBOE TTL cache; strike normalization; period stats aggregation; auth gating |
 | `test_account.py` | 22 | Exchange→prefix resolution for EUR/GBP/CHF options; `get_val()` tag/currency/BASE fallback logic |
@@ -172,9 +174,9 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 | `test_rich_helpers.py` | 50 | All Telegram Bot API 10.1 rich message block builders (`text_*`, `html_to_rich`, `cell`, `block_table`, `block_details`, `block_thinking`) |
 | `test_models.py` | 36 | Pydantic model validation for all API response types including `OptionQuoteItem`, `StrikeChainRow`, `OptionChainQuotesResponse`; trade `execId` deduplication; `localSymbol or symbol` fallback |
 | `test_contracts.py` | 6 | IBKR qualification helpers: contract-details fallback (conId re-qualification, 100x multiplier and currency preference, no-match → None) and SMART-first stock underlying with exchange hint |
-| `test_api_routes.py` | 20 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway, contract search including `EPA:RMS` colon-prefix resolution, portfolio greeks aggregation (short-position sign flip, missing-data handling) and short-option expiry/pin-risk warnings |
+| `test_api_routes.py` | 22 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway (including conId-based cache hits and stale-cache fallback when the live fetch fails), contract search including `EPA:RMS` colon-prefix resolution, portfolio greeks aggregation (short-position sign flip, missing-data handling) and short-option expiry/pin-risk warnings |
 
-**Total: 363 tests.**
+**Total: 370 tests.**
 
 ### How to run (host / local development)
 
@@ -191,7 +193,7 @@ sed -i 's/include-system-site-packages = false/include-system-site-packages = tr
 Then run the tests:
 
 ```bash
-# Run the full suite (350 tests, ~0.2 s)
+# Run the full suite (370 tests, ~0.2 s)
 .venv/bin/pytest tests/
 
 # Run with verbose output
@@ -218,7 +220,7 @@ The following components involve live IBKR/DB/Telegram interactions and are outs
 ### Agent rules for testing
 
 **Before any code change:**
-1. Run `pytest tests/` and confirm all 361 tests pass. If any are failing before your change, document why before proceeding.
+1. Run `pytest tests/` and confirm all 370 tests pass. If any are failing before your change, document why before proceeding.
 
 **After any code change** touching these areas, **always re-run the suite** and confirm it is still green:
 
