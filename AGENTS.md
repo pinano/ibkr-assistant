@@ -174,9 +174,9 @@ The test suite lives in `tests/` and is designed to run **without a live IBKR co
 | `test_rich_helpers.py` | 50 | All Telegram Bot API 10.1 rich message block builders (`text_*`, `html_to_rich`, `cell`, `block_table`, `block_details`, `block_thinking`) |
 | `test_models.py` | 36 | Pydantic model validation for all API response types including `OptionQuoteItem`, `StrikeChainRow`, `OptionChainQuotesResponse`; trade `execId` deduplication; `localSymbol or symbol` fallback |
 | `test_contracts.py` | 6 | IBKR qualification helpers: contract-details fallback (conId re-qualification, 100x multiplier and currency preference, no-match → None) and SMART-first stock underlying with exchange hint |
-| `test_api_routes.py` | 25 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway (including conId-based cache hits and stale-cache fallback when the live fetch fails), CBOE last-trade time normalization (US/Eastern → local TZ), contract search including `EPA:RMS` colon-prefix resolution, portfolio greeks aggregation (short-position sign flip, missing-data handling) and short-option expiry/pin-risk warnings |
+| `test_api_routes.py` | 26 | Route handlers via `TestClient` with a mocked IBKR client and throwaway SQLite: public `/health`, docs-disabled regression, 403 auth gate, account summary (`safe_float` absorbs garbage IBKR values), positions prefix mapping, trade `execId` dedup, market snapshot and option greeks served from the DB cache without touching the gateway (including conId-based cache hits, stale-cache fallback when the live fetch fails, and 400 validation of bad `right` values), CBOE last-trade time normalization (US/Eastern → local TZ), contract search including `EPA:RMS` colon-prefix resolution, portfolio greeks aggregation (short-position sign flip, missing-data handling) and short-option expiry/pin-risk warnings |
 
-**Total: 373 tests.**
+**Total: 374 tests.**
 
 ### How to run (host / local development)
 

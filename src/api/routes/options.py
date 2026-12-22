@@ -125,6 +125,9 @@ async def get_option_greeks(
     3. Serves stale DB cache if live query fails or IBKR is disconnected.
     """
     try:
+        # Initialized before any validation raise: the catch-all at the
+        # bottom references it for the stale-cache fallback.
+        snap = None
         right = right.upper().strip()
         # Strip LIKE wildcards early: they would otherwise leak into the DB
         # lookup patterns below and into stored snapshot symbols. SQLAlchemy
@@ -530,6 +533,7 @@ async def get_option_greeks(
             )
             snap.market_data_status = statuses["market_data_status"]
             snap.quote_status = statuses["quote_status"]
+            snap.greeks_status = statuses["greeks_status"]
             try:
                 db.commit()
                 logger.info(f"Cached data for {display_symbol} (conId={cid}, Greeks={has_valid_greeks}, Price={has_valid_price}, Quote={has_valid_quote})")

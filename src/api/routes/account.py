@@ -200,5 +200,5 @@ async def get_currencies():
     for v in client.accountValues():
         if v.tag in ('CashBalance', '$LEDGER-CashBalance') and v.currency != 'BASE' and v.currency not in seen:
             seen.add(v.currency)
-            items.append(CurrencyItem(currency=v.currency, amount=float(v.value)))
+            items.append(CurrencyItem(currency=v.currency, amount=safe_float(v.value)))
     return items

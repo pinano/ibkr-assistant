@@ -26,8 +26,9 @@ services:
       - ALLOW_BLIND_TRADING=${ALLOW_BLIND_TRADING}
       - TZ=${TZ}
       - TIME_ZONE=${TZ}
+      - IB_PORT=${IB_PORT}
     healthcheck:
-      test: [ "CMD-SHELL", "bash -c 'PORT=$$([ \"$$TRADING_MODE\" = \"paper\" ] && echo 4002 || echo 4001); < /dev/tcp/localhost/$$PORT || exit 1'" ]
+      test: [ "CMD-SHELL", "bash -c 'PORT=$${IB_PORT:-$$([ \"$$TRADING_MODE\" = \"paper\" ] && echo 4002 || echo 4001)}; < /dev/tcp/localhost/$$PORT || exit 1'" ]
       interval: 15s
       timeout: 5s
       retries: 12

@@ -46,7 +46,7 @@ async def cmd_orders(m: types.Message):
                 price_str = f"{o['lmtPrice']:.2f}" if o.get('lmtPrice') else "MKT"
                 rows.append([
                     cell(o['action']),
-                    cell(f"{o['totalQuantity']:.0f}", align="right"),
+                    cell(f"{o['totalQuantity']:.0f}" if float(o['totalQuantity']).is_integer() else f"{o['totalQuantity']:.2f}", align="right"),
                     cell(o['symbol']),
                     cell(price_str, align="right"),
                     cell(o['status'])

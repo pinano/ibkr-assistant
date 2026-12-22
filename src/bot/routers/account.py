@@ -102,7 +102,7 @@ async def cmd_pos(m: types.Message):
                 for p in stocks:
                     stock_rows.append([
                         cell(p['symbol']),
-                        cell(f"{p['qty']:.0f}", align="right"),
+                        cell(f"{p['qty']:.0f}" if float(p['qty']).is_integer() else f"{p['qty']:.2f}", align="right"),
                         cell(f"{p['cost']:.4f}", align="right")
                     ])
                 blocks.append(block_table(stock_rows, is_bordered=True, is_striped=True))
@@ -116,7 +116,7 @@ async def cmd_pos(m: types.Message):
                     sym = str(p['symbol']).replace(' ', '')
                     option_rows.append([
                         cell(sym),
-                        cell(f"{p['qty']:.0f}", align="right"),
+                        cell(f"{p['qty']:.0f}" if float(p['qty']).is_integer() else f"{p['qty']:.2f}", align="right"),
                         cell(f"{p['cost']:.4f}", align="right")
                     ])
                 opt_table = block_table(option_rows, is_bordered=True, is_striped=True)

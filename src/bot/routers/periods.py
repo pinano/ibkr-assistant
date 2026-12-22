@@ -142,7 +142,7 @@ async def cmd_today(m: types.Message):
                     await m.answer(f"📭 No records found for {period_name}.")
                     return
 
-                include_year = n_days is not None and n_days > 365
+                include_year = n_days is not None and n_days >= 365
                 start_nav = float(first_rec.nav) if first_rec else curr_val
                 start_date = format_nav_date(first_rec.date, now, include_year) if first_rec else "Now"
 
@@ -379,7 +379,7 @@ async def cmd_month(m: types.Message):
                     await m.answer(f"📭 No records found for {period_name}.")
                     return
 
-                include_year = (n_months is not None and n_months > 12) or (n_months is None)
+                include_year = (n_months is not None and n_months >= 12) or (n_months is None)
                 start_nav = float(first_rec.nav) if first_rec else curr_val
                 start_date = format_nav_date(first_rec.date, now, include_year) if first_rec else "Now"
 
@@ -480,7 +480,7 @@ async def cmd_week(m: types.Message):
                     await m.answer(f"📭 No records found for {period_name}.")
                     return
 
-                include_year = n_weeks is not None and n_weeks > 52
+                include_year = n_weeks is not None and n_weeks >= 52
                 start_nav = float(first_rec.nav) if first_rec else curr_val
                 start_date = format_nav_date(first_rec.date, now, include_year) if first_rec else "Now"
 

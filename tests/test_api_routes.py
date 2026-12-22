@@ -328,6 +328,14 @@ def test_option_greeks_serves_fresh_cache_for_con_id(client, monkeypatch):
     assert body["implied_vol"] == 0.25
 
 
+def test_option_greeks_invalid_right_returns_400(client):
+    """Validation errors must surface as 400, not 500 (snap is bound early)."""
+    r = client.get("/option/greeks", params={
+        "underlying": "AAPL", "expiry": "20261219",
+        "strike": 300, "right": "X"}, headers=AUTH)
+    assert r.status_code == 400
+
+
 def test_option_greeks_force_refresh_falls_back_to_stale_cache(client, monkeypatch):
     """Live fetch fails with force_refresh=true: serve the stale snapshot."""
     monkeypatch.setattr("src.api.routes.options._is_market_open",
