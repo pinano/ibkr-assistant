@@ -11,7 +11,9 @@ from src.api.routes.orders import router as orders_router
 from src.api.routes.search import router as search_router
 
 # Logging Setup
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 # Interactive API docs disabled: /docs and /openapi.json would otherwise be
 # world-readable (verified 2026-12-21) and publish the full API surface —

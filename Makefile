@@ -168,6 +168,23 @@ else
 	@bash src/start.sh
 endif
 
+##@help logdump
+## Dumps current api/bot container logs to logs/ before they are lost.
+## Runs automatically before rebuild/rebuild-clean: recreating a
+## container starts a fresh, empty log file, so this pre-deploy
+## snapshot preserves whatever happened since the last deploy.
+.PHONY: logdump
+logdump:
+	@mkdir -p logs
+	@stamp=$$(date +%Y%m%d-%H%M%S); for svc in api bot; do \
+		if [ -n "$$($(COMPOSE) ps -q $$svc 2>/dev/null)" ]; then \
+			$(COMPOSE) logs --no-color $$svc > "logs/$$svc-$$stamp.log" 2>&1 || true; \
+			echo "🗂  Saved $$svc logs to logs/$$svc-$$stamp.log"; \
+		else \
+			echo "🗂  $$svc not running, skipping log dump"; \
+		fi; \
+	done
+
 ##@help rebuild
 ## Rebuilds image(s) using Docker cache and recreates container(s).
 ## - All services: make rebuild
@@ -175,7 +192,7 @@ endif
 ## Every build is tagged v<VERSION>-<git-sha> and persisted to .env as
 ## APP_TAG — rollback by setting the previous tag there and 'make restart'.
 .PHONY: rebuild
-rebuild: ## Rebuild services with a versioned tag v<VERSION>-<sha> (usage: make rebuild [service])
+rebuild: logdump ## Rebuild services with a versioned tag v<VERSION>-<sha> (usage: make rebuild [service])
 ifneq ($(strip $(SERVICE_ARGS)),)
 	@echo "Rebuilding service(s): $(SERVICE_ARGS)..."
 	$(COMPOSE) build $(SERVICE_ARGS)
@@ -205,10 +222,7 @@ endif
 ## - Specific service: make rebuild-clean ibkr-api
 ## Like 'rebuild', it persists the versioned tag as APP_TAG in .env.
 .PHONY: rebuild-clean
-rebuild-clean: ## Rebuild services bypassing cache with a versioned tag (usage: make rebuild-clean [service])
-	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
-	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
-	@chmod 600 .env 2>/dev/null || true
+rebuild-clean: logdump ## Rebuild services bypassing cache with a versioned tag (usage: make rebuild-clean [service])
 ifneq ($(strip $(SERVICE_ARGS)),)
 	@echo "Rebuilding clean service(s): $(SERVICE_ARGS)..."
 	$(COMPOSE) build --no-cache $(SERVICE_ARGS)

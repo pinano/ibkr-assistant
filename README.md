@@ -117,6 +117,7 @@ The project uses a `Makefile` for lifecycle management:
 | `make restart` | Restart the Docker stack (stop + start) |
 | `make rebuild` | Rebuild images (using Docker cache; use `rebuild-clean` to bypass it) and recreate all containers |
 | `make logs` | Tail logs from all containers |
+| `make logdump` | Save current api/bot container logs to `logs/` (runs automatically before `rebuild`/`rebuild-clean`, since recreating a container starts a fresh log file) |
 | `make status` | Show container status |
 | `make db` | Open MariaDB console inside the database container |
 
