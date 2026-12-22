@@ -2,6 +2,7 @@ import logging
 import time
 import httpx
 from datetime import datetime
+from typing import Optional
 try:
     from zoneinfo import ZoneInfo
 except ImportError:
@@ -33,6 +34,29 @@ _CBOE_MISS_TTL = 60.0  # 1 minute for failed/empty fetches (negative cache)
 def _clear_cboe_cache():
     """Clear the in-memory CBOE responses cache."""
     _CBOE_CACHE.clear()
+
+
+def normalize_cboe_last_trade_time(raw: str) -> Optional[str]:
+    """
+    Normalize a CBOE last-trade timestamp to the configured local timezone.
+
+    CBOE's delayed quotes report `last_trade_time` as a naive string in
+    US/Eastern. The rest of the stack (IBKR ticker times, bot age display)
+    uses naive local time (TZ), so convert it; otherwise US option ages are
+    inflated by the CET-EST offset. Returns the raw string unchanged if it
+    cannot be parsed.
+    """
+    if not raw or not isinstance(raw, str):
+        return raw
+    try:
+        parsed = datetime.fromisoformat(raw)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=ZoneInfo("America/New_York"))
+        return (parsed.astimezone(ZoneInfo(settings.TZ))
+                .replace(tzinfo=None)
+                .strftime("%Y-%m-%d %H:%M:%S"))
+    except (ValueError, TypeError):
+        return raw
 
 
 async def _fetch_cboe_greeks(ticker: str, expiry: str, strike: float, right: str):
@@ -107,7 +131,7 @@ async def _fetch_cboe_greeks(ticker: str, expiry: str, strike: float, right: str
         cboe_mid = calc_option_mid(cboe_bid, cboe_ask)
 
         cboe_last = clean_price(option_data.get('last_trade_price'))
-        cboe_last_date = option_data.get('last_trade_time')
+        cboe_last_date = normalize_cboe_last_trade_time(option_data.get('last_trade_time'))
 
         raw_und = data.get('data', {}).get('current_price')
         cboe_und = clean_price(raw_und)

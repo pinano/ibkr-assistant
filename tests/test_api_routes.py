@@ -597,3 +597,30 @@ def test_expiry_warnings_bad_days_param(client, monkeypatch):
     monkeypatch.setattr("src.api.routes.options.get_ib", _fake_get_ib(fake))
     r = client.get("/options/expiry-warnings", params={"days": "abc"}, headers=AUTH)
     assert r.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# normalize_cboe_last_trade_time — CBOE reports ET; the stack uses naive local
+# ---------------------------------------------------------------------------
+
+def test_cboe_time_naive_eastern_converts_to_local_tz(monkeypatch):
+    from src.api.helpers import normalize_cboe_last_trade_time
+    from src.config import settings
+    monkeypatch.setattr(settings, "TZ", "Europe/Madrid")
+    # 6h offset in both DST regimes (EST/CET and EDT/CEST)
+    assert normalize_cboe_last_trade_time("2026-12-22 09:45:00") == "2026-12-22 15:45:00"
+    assert normalize_cboe_last_trade_time("2026-07-15 09:45:00") == "2026-07-15 15:45:00"
+
+
+def test_cboe_time_aware_input_converts_from_its_offset(monkeypatch):
+    from src.api.helpers import normalize_cboe_last_trade_time
+    from src.config import settings
+    monkeypatch.setattr(settings, "TZ", "Europe/Madrid")
+    assert normalize_cboe_last_trade_time("2026-12-22 09:45:00+05:00") == "2026-12-22 05:45:00"
+
+
+def test_cboe_time_unparseable_or_empty_returns_raw():
+    from src.api.helpers import normalize_cboe_last_trade_time
+    assert normalize_cboe_last_trade_time("not-a-date") == "not-a-date"
+    assert normalize_cboe_last_trade_time("") == ""
+    assert normalize_cboe_last_trade_time(None) is None

@@ -291,8 +291,8 @@ class Monitor:
 
     async def refresh_greeks_cache(self, markets=None):
         """
-        Periodically triggered job to force-refresh the Greeks cache for all open options.
-        Target: European options (but we do all for completeness).
+        Periodically triggered job to force-refresh the Greeks cache for all
+        open options.
 
         Args:
             markets: Optional market class filter ("eu" or "us"). When set,
