@@ -278,7 +278,7 @@ class Monitor:
                         tv_part = " " * (max_tv + 1)
 
                     age_part = f" {age}" if age else ""
-                    line = f"{marker} <code>{qty_str} {und_padded} {rs_padded} {exp_padded} Δ{delta_str}{tv_part}{age_part}</code>"
+                    line = f"{marker}<code>{qty_str} {und_padded} {rs_padded} {exp_padded} Δ{delta_str}{tv_part}{age_part}</code>"
                     option_lines.append(line.strip())
 
                 options_text = "\n".join(option_lines)
