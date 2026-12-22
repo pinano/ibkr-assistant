@@ -693,7 +693,13 @@ async def get_option_risk(symbol: str):
             if currency == "USD" and '.' not in raw_ticker and not prefix_currency:
                 currency = "EUR"
         else:
-            parsed = parse_osi_symbol(symbol)
+            try:
+                parsed = parse_osi_symbol(symbol)
+            except ValueError:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid option symbol format: {symbol}")
+
             strike_val = parsed["strike"]
             right = parsed["right"]
             expiry = parsed["expiry"]

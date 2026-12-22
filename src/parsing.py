@@ -92,11 +92,24 @@ def parse_osi_symbol(symbol: str) -> dict:
     Returns:
         dict with keys: ticker (str), expiry (YYYYMMDD str),
                         strike (float), right ('C' or 'P')
+    Raises:
+        ValueError: if the symbol is not well-formed OSI (too short,
+                    right letter missing, or non-numeric expiry/strike).
+                    Without this guard a truncated symbol silently parses
+                    to the wrong strike.
     """
     symbol_clean = symbol.replace(" ", "")
-    strike = float(symbol_clean[-8:]) / 1000.0
+    if len(symbol_clean) < 15:
+        raise ValueError(f"OSI symbol too short: {symbol!r}")
+    strike_raw = symbol_clean[-8:]
     right = symbol_clean[-9]
     expiry_raw = symbol_clean[-15:-9]
+    if right not in ("C", "P"):
+        raise ValueError(f"Invalid OSI right {right!r} in symbol {symbol!r}")
+    if not (strike_raw.isdigit() and expiry_raw.isdigit()):
+        raise ValueError(
+            f"OSI symbol must end with 6-digit expiry and 8-digit strike: {symbol!r}")
+    strike = float(strike_raw) / 1000.0
     expiry = f"20{expiry_raw[0:2]}{expiry_raw[2:4]}{expiry_raw[4:6]}"
     ticker = symbol_clean[:-15].strip()
     return {"ticker": ticker, "expiry": expiry, "strike": strike, "right": right}

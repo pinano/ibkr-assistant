@@ -1,10 +1,21 @@
 import asyncio
 import logging
+import re
 from datetime import datetime
 try:
     from zoneinfo import ZoneInfo
 except ImportError:
     from backports.zoneinfo import ZoneInfo
+
+
+def _md_escape(text) -> str:
+    """Escape Telegram legacy-Markdown specials in dynamic IBKR strings.
+
+    Company names and symbols are interpolated into messages sent with
+    parse_mode="Markdown"; an unbalanced * or _ (e.g. "E*TRADE") makes
+    Telegram reject the whole message ("Can't parse entities").
+    """
+    return re.sub(r"([*_`\[])", r"\\\1", str(text))
 import httpx
 from aiogram import Router, types, F
 from aiogram.filters import Command
@@ -70,11 +81,11 @@ async def cmd_quote(m: types.Message):
                         long_name = match.get('longName') or 'No Name'
                         exchange = match.get('exchange') or 'Unknown'
                         con_id = match.get('conId')
-                        contract_info = f"🏢 *{long_name}* ({exchange} | ID: `{con_id}`)\n"
+                        contract_info = f"🏢 *{_md_escape(long_name)}* ({exchange} | ID: `{con_id}`)\n"
             except Exception as e:
                 logger.debug(f"Error fetching contract info in /quote: {e}")
 
-            out = f"📈 *Quote: {data['symbol']}*\n"
+            out = f"📈 *Quote: {_md_escape(data['symbol'])}*\n"
             if contract_info:
                 out += contract_info
             out += "\n"
@@ -142,8 +153,8 @@ async def cmd_contract(m: types.Message):
 
             out = f"📄 *Contract Details ({len(details)})*:\n\n"
             for d in details[:3]:  # Limit to 3 detailed views
-                out += f"🔹 *{d['symbol']}* ({d['secType']})\n"
-                out += f"   • Name: {d.get('longName') or 'No Name'}\n"
+                out += f"🔹 *{_md_escape(d['symbol'])}* ({d['secType']})\n"
+                out += f"   • Name: {_md_escape(d.get('longName') or 'No Name')}\n"
                 out += f"   • ID: `{d['conId']}` | Exch: {d['exchange']}\n"
                 if d.get('isin'):
                     out += f"   • ISIN: `{d['isin']}`\n"

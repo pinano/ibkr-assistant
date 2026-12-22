@@ -248,6 +248,42 @@ class TestOSISymbolParsing:
         assert r["strike"] == 5000.0
 
 
+class TestOSISymbolGuard:
+    """parse_osi_symbol must reject malformed symbols with ValueError
+    instead of silently parsing a truncated symbol to the wrong strike."""
+
+    def test_truncated_symbol_raises(self):
+        # 'AAPL  260117C00018500' with one strike digit lost: the right
+        # position lands on an expiry digit, not on C/P.
+        with pytest.raises(ValueError):
+            parse_osi_symbol("AAPL  260117C0018500")
+
+    def test_too_short_raises(self):
+        with pytest.raises(ValueError):
+            parse_osi_symbol("AAPL260117C")
+
+    def test_bad_right_raises(self):
+        # Strike digit in the right slot.
+        with pytest.raises(ValueError):
+            parse_osi_symbol("ASTS  260109P0006500X")
+
+    def test_non_digit_strike_raises(self):
+        with pytest.raises(ValueError):
+            parse_osi_symbol("ASTS  260109P0006A000")
+
+    def test_non_digit_expiry_raises(self):
+        with pytest.raises(ValueError):
+            parse_osi_symbol("ASTS  26A109P00065000")
+
+    def test_single_char_root_parses(self):
+        # The guard validates format only; a minimal one-letter root is
+        # still a valid OSI symbol.
+        r = parse_osi_symbol("P     260109C00065000")
+        assert r["ticker"] == "P"
+        assert r["strike"] == 65.0
+        assert r["right"] == "C"
+
+
 # ======================================================================
 # parse_european_symbol tests
 # ======================================================================

@@ -33,12 +33,14 @@ async def _qualify_option_contract(
         currency=currency)
 
     qualified = None  # Initialize to prevent UnboundLocalError if try block raises
+    first_error = None
     try:
         qualified = await client.qualifyContractsAsync(contract)
         if qualified and qualified[0]:
             return qualified
-    except Exception:
-        pass
+    except Exception as e:
+        first_error = e
+        logger.warning(f"Option qualification failed for {ticker} ({currency}): {e}")
 
     # 1b. Retry with multiplier='100' if initial failed (resolves ambiguity for EU options)
     if not qualified or not qualified[0]:
@@ -56,8 +58,9 @@ async def _qualify_option_contract(
             if qualified and qualified[0]:
                 logger.info(f"Qualified option {ticker} via multiplier='100'")
                 return qualified
-        except Exception:
-            pass
+        except Exception as e:
+            first_error = first_error or e
+            logger.warning(f"Option qualification with multiplier='100' failed for {ticker}: {e}")
 
     # 2. Try alternative currencies in parallel
     alt_currencies = [
@@ -136,6 +139,12 @@ async def _qualify_option_contract(
     except Exception as e:
         logger.debug(f"Contract-details fallback failed for {ticker}: {e}")
 
+    # Every strategy failed. If the root failure was connection-level (the
+    # gateway restarting, a dropped socket), surface it instead of reporting
+    # the contract as "not found" — callers can then tell a gateway outage
+    # apart from a genuinely unknown contract.
+    if isinstance(first_error, (ConnectionError, OSError, asyncio.TimeoutError)):
+        raise first_error
     return None
 
 

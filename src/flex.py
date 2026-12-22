@@ -30,9 +30,9 @@ def sortchildrenby(parent, attr_1, attr_2=None):
 def fmt_num(val, precision=2):
     try:
         f = float(val)
-        # European format: comma as decimal separator
-        return ('{:.' + str(precision) + 'f}').format(round(f,
-                                                            precision)).replace('.', ',')
+        # European format: dot groups thousands, comma is the decimal separator
+        return ('{:,.' + str(precision) + 'f}').format(round(f,
+                                                            precision)).replace('.', '@').replace(',', '.').replace('@', ',')
     except (ValueError, TypeError):
         return val
 
@@ -53,11 +53,13 @@ def format_currency(currency_code: str, val: float, precision: int = 2) -> str:
         "SEK": "kr",
     }
     symbol = symbols.get(currency_code.upper(), currency_code)
-    formatted_val = fmt_num(val, precision)
+    # Sign goes before the symbol: -$0.70 reads better than $-0.70
+    sign = "-" if val < 0 else ""
+    formatted_val = fmt_num(abs(val), precision)
     if len(symbol) == 1 or symbol == "kr":
-        return f"{symbol}{formatted_val}"
+        return f"{sign}{symbol}{formatted_val}"
     else:
-        return f"{symbol} {formatted_val}"
+        return f"{symbol} {sign}{formatted_val}"
 
 
 def parse_dividend_description(description: str, total_amount: float):

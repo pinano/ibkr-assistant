@@ -24,7 +24,9 @@ async def search_contract(symbol: str, secType: str = "STK"):
     if ':' in symbol:
         ticker, _, currency = resolve_colon_prefix(symbol)
         if currency is None:
-            ticker, _, currency = parse_symbol(symbol)
+            # Unknown prefix: strip it like every other endpoint does,
+            # otherwise the raw 'XYZ:AAPL' string becomes the IB symbol.
+            ticker, _, currency = parse_symbol(symbol.split(':')[-1])
     else:
         ticker, _, currency = parse_symbol(symbol)
 

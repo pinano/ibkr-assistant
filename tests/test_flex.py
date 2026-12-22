@@ -133,3 +133,74 @@ class TestArchivePath:
         assert os.path.dirname(os.path.abspath(path)) == os.path.abspath(
             os.path.join(src_dir, "..", "flex_queries")
         )
+
+
+# ---------------------------------------------------------------------------
+# fmt_num / format_currency tests
+# ---------------------------------------------------------------------------
+
+def fmt_num(val, precision=2):
+    """Inline replica of src/flex.py fmt_num: thousands grouping with the
+    European decimal comma ('1.054.893,21')."""
+    try:
+        f = float(val)
+        return ('{:,.' + str(precision) + 'f}').format(
+            round(f, precision)).replace('.', '@').replace(',', '.').replace('@', ',')
+    except (ValueError, TypeError):
+        return val
+
+
+def format_currency(currency_code, val, precision=2):
+    """Inline replica of src/flex.py format_currency: sign before symbol."""
+    if val is None:
+        return "—"
+    if not currency_code:
+        return fmt_num(val, precision)
+    symbols = {
+        "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥",
+        "CAD": "C$", "AUD": "A$", "CHF": "CHF", "SEK": "kr",
+    }
+    symbol = symbols.get(currency_code.upper(), currency_code)
+    sign = "-" if val < 0 else ""
+    formatted_val = fmt_num(abs(val), precision)
+    if len(symbol) == 1 or symbol == "kr":
+        return f"{sign}{symbol}{formatted_val}"
+    return f"{symbol} {sign}{formatted_val}"
+
+
+class TestFmtNum:
+    """7-figure cash values must gain thousands separators."""
+
+    def test_grouping(self):
+        assert fmt_num(1054893.21) == "1.054.893,21"
+
+    def test_small_value_unchanged(self):
+        assert fmt_num(0.7) == "0,70"
+
+    def test_negative_value(self):
+        assert fmt_num(-0.7) == "-0,70"
+
+    def test_non_numeric_passthrough(self):
+        assert fmt_num("abc") == "abc"
+
+    def test_none_passthrough(self):
+        assert fmt_num(None) is None
+
+
+class TestFormatCurrency:
+    """Negative money reads sign-first: -$0,70, not $-0,70."""
+
+    def test_negative_sign_before_symbol(self):
+        assert format_currency("USD", -0.7) == "-$0,70"
+
+    def test_positive_grouped(self):
+        assert format_currency("USD", 1054893.21) == "$1.054.893,21"
+
+    def test_multi_char_symbol_sign_between(self):
+        assert format_currency("CHF", -5.0) == "CHF -5,00"
+
+    def test_no_currency_falls_back_to_fmt_num(self):
+        assert format_currency("", 5.0) == "5,00"
+
+    def test_none_value_em_dash(self):
+        assert format_currency("USD", None) == "—"

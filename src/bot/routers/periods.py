@@ -58,7 +58,7 @@ async def cmd_max(m: types.Message):
                     drawdown = ((curr_val - max_val) / max_val * 100) if max_val > 0 else 0
                     realtime_section = (
                         f"⚡️ *Real-time Status*\n"
-                        f"💰 NAV: `{curr_val:.2f}`\n"
+                        f"💰 NAV: `{curr_val:,.2f}`\n"
                         f"📉 Drawdown: `{drawdown:+.2f}%`"
                     )
                 else:
@@ -66,7 +66,7 @@ async def cmd_max(m: types.Message):
 
                 msg = (
                     f"🏆 *All Time High*\n"
-                    f"💰 NAV: `{max_val:.2f}`\n"
+                    f"💰 NAV: `{max_val:,.2f}`\n"
                     f"📅 Date: `{max_date_str}`\n\n"
                     + realtime_section
                 )
@@ -170,18 +170,18 @@ async def cmd_today(m: types.Message):
                 msg = (
                     f"📅 *NAV Analysis for {period_name}*\n\n"
                     f"🏁 *Period:*\n"
-                    f"• Start: `{start_nav:.2f}` ({start_date})\n"
-                    f"• End:   `{end_nav:.2f}` ({end_date})\n"
-                    f"• Var:   `{end_nav - start_nav:+.2f} ({period_var:+.2f}%)`"
+                    f"• Start: `{start_nav:,.2f}` ({start_date})\n"
+                    f"• End:   `{end_nav:,.2f}` ({end_date})\n"
+                    f"• Var:   `{end_nav - start_nav:+,.2f} ({period_var:+.2f}%)`"
                 )
 
                 msg += "\n-------------------\n"
 
                 msg += (
                     f"📈 *Range:*\n"
-                    f"• Min:   `{min_val:.2f}` ({min_date})\n"
-                    f"• Max:   `{max_val:.2f}` ({max_date})\n"
-                    f"• Var:   `{max_val - min_val:+.2f} ({range_var:+.2f}%)`"
+                    f"• Min:   `{min_val:,.2f}` ({min_date})\n"
+                    f"• Max:   `{max_val:,.2f}` ({max_date})\n"
+                    f"• Var:   `{max_val - min_val:+,.2f} ({range_var:+.2f}%)`"
                 )
 
                 # Attach chart (series fetched in _get_period_stats_and_series)
@@ -293,18 +293,18 @@ async def cmd_year(m: types.Message):
                 msg = (
                     f"📅 *NAV Analysis for {period_name}*\n\n"
                     f"🏁 *Period:*\n"
-                    f"• Start: `{start_nav:.2f}` ({start_date})\n"
-                    f"• End:   `{end_nav:.2f}` ({end_date})\n"
-                    f"• Var:   `{end_nav - start_nav:+.2f} ({period_var:+.2f}%)`"
+                    f"• Start: `{start_nav:,.2f}` ({start_date})\n"
+                    f"• End:   `{end_nav:,.2f}` ({end_date})\n"
+                    f"• Var:   `{end_nav - start_nav:+,.2f} ({period_var:+.2f}%)`"
                 )
 
                 msg += "\n-------------------\n"
 
                 msg += (
                     f"📊 *Range:*\n"
-                    f"• Min:   `{min_val:.2f}` ({min_date})\n"
-                    f"• Max:   `{max_val:.2f}` ({max_date})\n"
-                    f"• Var:   `{max_val - min_val:+.2f} ({range_var:+.2f}%)`"
+                    f"• Min:   `{min_val:,.2f}` ({min_date})\n"
+                    f"• Max:   `{max_val:,.2f}` ({max_date})\n"
+                    f"• Var:   `{max_val - min_val:+,.2f} ({range_var:+.2f}%)`"
                 )
 
                 # Attach chart (series fetched in _get_period_stats_and_series)
@@ -407,18 +407,18 @@ async def cmd_month(m: types.Message):
                 msg = (
                     f"📅 *NAV Analysis for {period_name}*\n\n"
                     f"🏁 *Period:*\n"
-                    f"• Start: `{start_nav:.2f}` ({start_date})\n"
-                    f"• End:   `{end_nav:.2f}` ({end_date})\n"
-                    f"• Var:   `{end_nav - start_nav:+.2f} ({period_var:+.2f}%)`"
+                    f"• Start: `{start_nav:,.2f}` ({start_date})\n"
+                    f"• End:   `{end_nav:,.2f}` ({end_date})\n"
+                    f"• Var:   `{end_nav - start_nav:+,.2f} ({period_var:+.2f}%)`"
                 )
 
                 msg += "\n-------------------\n"
 
                 msg += (
                     f"📊 *Range:*\n"
-                    f"• Min:   `{min_val:.2f}` ({min_date})\n"
-                    f"• Max:   `{max_val:.2f}` ({max_date})\n"
-                    f"• Var:   `{max_val - min_val:+.2f} ({range_var:+.2f}%)`"
+                    f"• Min:   `{min_val:,.2f}` ({min_date})\n"
+                    f"• Max:   `{max_val:,.2f}` ({max_date})\n"
+                    f"• Var:   `{max_val - min_val:+,.2f} ({range_var:+.2f}%)`"
                 )
 
                 # Attach chart (series fetched in _get_period_stats_and_series)
@@ -508,18 +508,18 @@ async def cmd_week(m: types.Message):
                 msg = (
                     f"📅 *NAV Analysis for {period_name}*\n\n"
                     f"🏁 *Period:*\n"
-                    f"• Start: `{start_nav:.2f}` ({start_date})\n"
-                    f"• End:   `{end_nav:.2f}` ({end_date})\n"
-                    f"• Var:   `{end_nav - start_nav:+.2f} ({period_var:+.2f}%)`"
+                    f"• Start: `{start_nav:,.2f}` ({start_date})\n"
+                    f"• End:   `{end_nav:,.2f}` ({end_date})\n"
+                    f"• Var:   `{end_nav - start_nav:+,.2f} ({period_var:+.2f}%)`"
                 )
 
                 msg += "\n-------------------\n"
 
                 msg += (
                     f"📊 *Range:*\n"
-                    f"• Min:   `{min_val:.2f}` ({min_date})\n"
-                    f"• Max:   `{max_val:.2f}` ({max_date})\n"
-                    f"• Var:   `{max_val - min_val:+.2f} ({range_var:+.2f}%)`"
+                    f"• Min:   `{min_val:,.2f}` ({min_date})\n"
+                    f"• Max:   `{max_val:,.2f}` ({max_date})\n"
+                    f"• Var:   `{max_val - min_val:+,.2f} ({range_var:+.2f}%)`"
                 )
 
                 # Attach chart (series fetched in _get_period_stats_and_series)

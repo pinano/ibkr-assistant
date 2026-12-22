@@ -47,6 +47,7 @@ async def get_ib():
                     await asyncio.sleep(delay)
                     delay *= 2
                 else:
-                    logger.error("All connection attempts failed.")
+                    logger.error(f"All connection attempts failed: {e}", exc_info=True)
                     raise HTTPException(
-                        status_code=503, detail="Could not connect to IBKR")
+                        status_code=503,
+                        detail=f"Could not connect to IBKR ({type(e).__name__})")
