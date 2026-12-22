@@ -651,3 +651,21 @@ def determine_market_statuses(
             "quote_status": q_status,
             "greeks_status": g_status,
         }
+
+
+def humanize_minutes(age_min: int) -> str:
+    """
+    Compact display of a data age for the delta report's age column.
+
+    Exact minutes below 2h, rounded hours below 48h, rounded days above.
+    The '≈' prefix marks rounded (approximate) values so they cannot be
+    confused with the '~' prefix callers add for cache-write ages.
+
+    e.g. 78 -> '78m', 126 -> '≈2h', 7305 -> '≈5d'
+    """
+    age_min = max(0, int(age_min))
+    if age_min < 120:
+        return f"{age_min}m"
+    if age_min < 48 * 60:
+        return f"≈{round(age_min / 60)}h"
+    return f"≈{round(age_min / (24 * 60))}d"

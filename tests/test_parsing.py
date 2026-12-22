@@ -28,6 +28,7 @@ from src.parsing import (
     clean_price,
     clean_size,
     clean_greek,
+    humanize_minutes,
     calc_moneyness_pct,
     filter_strikes_window,
     select_best_option_chain,
@@ -282,6 +283,40 @@ class TestOSISymbolGuard:
         assert r["ticker"] == "P"
         assert r["strike"] == 65.0
         assert r["right"] == "C"
+
+
+# ======================================================================
+# humanize_minutes tests
+# ======================================================================
+
+class TestHumanizeMinutes:
+    """Compact age display: exact minutes < 2h, then rounded hours/days
+    with the '≈' prefix ('~' is reserved for cache-write ages)."""
+
+    def test_zero(self):
+        assert humanize_minutes(0) == "0m"
+
+    def test_exact_minutes(self):
+        assert humanize_minutes(78) == "78m"
+
+    def test_boundary_two_hours(self):
+        assert humanize_minutes(119) == "119m"
+        assert humanize_minutes(120) == "≈2h"
+
+    def test_hours(self):
+        assert humanize_minutes(126) == "≈2h"
+        assert humanize_minutes(787) == "≈13h"
+
+    def test_boundary_two_days(self):
+        assert humanize_minutes(2879) == "≈48h"
+        assert humanize_minutes(2880) == "≈2d"
+
+    def test_days(self):
+        assert humanize_minutes(7305) == "≈5d"
+        assert humanize_minutes(65807) == "≈46d"
+
+    def test_negative_clamped_to_zero(self):
+        assert humanize_minutes(-5) == "0m"
 
 
 # ======================================================================

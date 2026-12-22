@@ -4,7 +4,7 @@ import httpx
 import datetime
 
 from src.config import settings
-from src.parsing import is_market_open_for_symbol, market_class_for_symbol
+from src.parsing import humanize_minutes, is_market_open_for_symbol, market_class_for_symbol
 
 logger = logging.getLogger("ibkr-monitor")
 
@@ -194,8 +194,7 @@ class Monitor:
                     if last_date_str:
                         try:
                             last_dt = datetime.datetime.strptime(last_date_str, "%Y-%m-%d %H:%M:%S")
-                            age_min = max(0, int((datetime.datetime.now() - last_dt).total_seconds() / 60))
-                            age_str = f"{age_min}m"
+                            age_str = humanize_minutes(int((datetime.datetime.now() - last_dt).total_seconds() / 60))
                         except (ValueError, TypeError):
                             pass
                     if not age_str:
@@ -205,8 +204,7 @@ class Monitor:
                         if cache_str:
                             try:
                                 cache_dt = datetime.datetime.strptime(cache_str, "%Y-%m-%d %H:%M:%S")
-                                age_min = max(0, int((datetime.datetime.now() - cache_dt).total_seconds() / 60))
-                                age_str = f"~{age_min}m"
+                                age_str = f"~{humanize_minutes(int((datetime.datetime.now() - cache_dt).total_seconds() / 60))}"
                             except (ValueError, TypeError):
                                 pass
 
@@ -284,7 +282,7 @@ class Monitor:
                     option_lines.append(line.strip())
 
                 options_text = "\n".join(option_lines)
-                message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}\n⚠️ low time value (≤ 1% strike)  ·  age = min since last trade · ~age = min since cache write · blank = no stamp"
+                message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}\n⚠️ low time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"
 
                 await notify_admins(message, parse_mode="HTML")
 
