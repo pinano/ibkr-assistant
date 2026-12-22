@@ -589,8 +589,8 @@ async def cmd_delta(m: types.Message):
                             if last_date_str:
                                 try:
                                     last_dt = datetime.strptime(last_date_str, "%Y-%m-%d %H:%M:%S")
-                                    age_min = int((datetime.now() - last_dt).total_seconds() / 60)
-                                    age_str = f"{age_min}m" if age_min >= 2 else ""
+                                    age_min = max(0, int((datetime.now() - last_dt).total_seconds() / 60))
+                                    age_str = f"{age_min}m"
                                 except (ValueError, TypeError):
                                     pass
                     except Exception as e:
@@ -708,7 +708,7 @@ async def cmd_delta(m: types.Message):
                 option_lines.append(line.strip())
 
             options_text = "\n".join(option_lines)
-            message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}  🟢 abs(Δ) ≤ {settings.DELTA_ALERT_THRESHOLD}  ⚪ no data\n⚠️ low time value (≤ 1% strike)"
+            message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}  🟢 abs(Δ) ≤ {settings.DELTA_ALERT_THRESHOLD}  ⚪ no delta\n⚠️ low time value (≤ 1% strike)  ·  age = minutes since last trade; blank = no trade stamp"
 
             if status_msg:
                 await status_msg.edit_text(message, parse_mode="HTML")
