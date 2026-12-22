@@ -685,8 +685,8 @@ async def cmd_delta(m: types.Message):
             max_und = max(len(r['underlying']) for r in results)
             max_rs = max(len(r['right_strike']) for r in results)
             max_exp = max(len(r['display_expiry']) for r in results)
-            has_any_tv = any(r['tv_str'] != "" for r in results)
-            max_tv = max(len(r['tv_str']) for r in results if r['tv_str'] != "") if has_any_tv else 0
+            max_tv = max((len(r['tv_str']) for r in results), default=0)
+            max_age = max((len(r['age']) for r in results), default=0)
             option_lines = []
             for r in results:
                 if r['delta'] is None:
@@ -706,16 +706,13 @@ async def cmd_delta(m: types.Message):
                 exp_padded = r['display_expiry'].ljust(max_exp)
                 age = r['age']
 
-                # Append TV column if available
-                tv_part = ""
-                if r['tv_str']:
-                    tv_part = f" {r['tv_str'].ljust(max_tv)}"
-                elif has_any_tv:
-                    tv_part = " " * (max_tv + 1)
-
-                age_part = f" {age}" if age else ""
-                line = f"{marker}<code>{qty_str} {und_padded} {rs_padded} {exp_padded} Δ{delta_str}{tv_part}{age_part}</code>"
-                option_lines.append(line.strip())
+                # Fixed-width tail: TV left-aligned, age right-aligned, so
+                # every age ends at the same column. Values that fill their
+                # column completely may touch ('t13.16≈46d').
+                tv_part = r['tv_str'].ljust(max_tv)
+                age_part = age.rjust(max_age)
+                line = f"{marker}<code>{qty_str} {und_padded} {rs_padded} {exp_padded}Δ{delta_str} {tv_part}{age_part}</code>".rstrip()
+                option_lines.append(line)
 
             options_text = "\n".join(option_lines)
             message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}  🟢 abs(Δ) ≤ {settings.DELTA_ALERT_THRESHOLD}  ⚪ no delta\n⚠️ low t = time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"

@@ -255,11 +255,11 @@ class Monitor:
                 max_und = max(len(a['underlying']) for a in delta_alerts)
                 max_rs = max(len(a['right_strike']) for a in delta_alerts)
                 max_exp = max(len(a['display_expiry']) for a in delta_alerts)
+                max_tv = max((len(a['tv_str']) for a in delta_alerts), default=0)
+                max_age = max((len(a['age']) for a in delta_alerts), default=0)
 
                 header = f"⚠️ <b>High Delta Warning — {len(delta_alerts)} Short Position(s)</b>\n"
 
-                has_any_tv = any(a['tv_str'] != "" for a in delta_alerts)
-                max_tv = max(len(a['tv_str']) for a in delta_alerts if a['tv_str'] != "") if has_any_tv else 0
                 option_lines = []
                 for a in delta_alerts:
                     marker = "⚠️" if a['low_tv'] else "🔴"
@@ -270,16 +270,13 @@ class Monitor:
                     exp_padded = a['display_expiry'].ljust(max_exp)
                     age = a['age']
 
-                    # Append TV column if available
-                    tv_part = ""
-                    if a['tv_str']:
-                        tv_part = f" {a['tv_str'].ljust(max_tv)}"
-                    elif has_any_tv:
-                        tv_part = " " * (max_tv + 1)
-
-                    age_part = f" {age}" if age else ""
-                    line = f"{marker}<code>{qty_str} {und_padded} {rs_padded} {exp_padded} Δ{delta_str}{tv_part}{age_part}</code>"
-                    option_lines.append(line.strip())
+                    # Fixed-width tail: TV left-aligned, age right-aligned, so
+                    # every age ends at the same column. Values that fill their
+                    # column completely may touch ('t13.16≈46d').
+                    tv_part = a['tv_str'].ljust(max_tv)
+                    age_part = age.rjust(max_age)
+                    line = f"{marker}<code>{qty_str} {und_padded} {rs_padded} {exp_padded}Δ{delta_str} {tv_part}{age_part}</code>".rstrip()
+                    option_lines.append(line)
 
                 options_text = "\n".join(option_lines)
                 message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}\n⚠️ low t = time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"
