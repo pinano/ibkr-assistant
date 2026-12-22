@@ -176,20 +176,26 @@ endif
 ## APP_TAG — rollback by setting the previous tag there and 'make restart'.
 .PHONY: rebuild
 rebuild: ## Rebuild services with a versioned tag v<VERSION>-<sha> (usage: make rebuild [service])
-	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
-	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
-	@chmod 600 .env 2>/dev/null || true
 ifneq ($(strip $(SERVICE_ARGS)),)
 	@echo "Rebuilding service(s): $(SERVICE_ARGS)..."
 	$(COMPOSE) build $(SERVICE_ARGS)
+	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
+	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
+	@chmod 600 .env 2>/dev/null || true
 	$(COMPOSE) up -d --force-recreate --remove-orphans $(SERVICE_ARGS)
 else ifdef s
 	@echo "Rebuilding service: $(s)..."
 	$(COMPOSE) build $(s)
+	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
+	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
+	@chmod 600 .env 2>/dev/null || true
 	$(COMPOSE) up -d --force-recreate --remove-orphans $(s)
 else
 	@echo "Rebuilding all services..."
 	$(COMPOSE) build
+	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
+	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
+	@chmod 600 .env 2>/dev/null || true
 	$(COMPOSE) up -d --force-recreate --remove-orphans
 endif
 
@@ -206,14 +212,23 @@ rebuild-clean: ## Rebuild services bypassing cache with a versioned tag (usage: 
 ifneq ($(strip $(SERVICE_ARGS)),)
 	@echo "Rebuilding clean service(s): $(SERVICE_ARGS)..."
 	$(COMPOSE) build --no-cache $(SERVICE_ARGS)
+	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
+	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
+	@chmod 600 .env 2>/dev/null || true
 	$(COMPOSE) up -d --force-recreate --remove-orphans $(SERVICE_ARGS)
 else ifdef s
 	@echo "Rebuilding clean service: $(s)..."
 	$(COMPOSE) build --no-cache $(s)
+	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
+	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
+	@chmod 600 .env 2>/dev/null || true
 	$(COMPOSE) up -d --force-recreate --remove-orphans $(s)
 else
 	@echo "Rebuilding all services cleanly..."
 	$(COMPOSE) build --no-cache
+	@echo "📌 Image tag: $(IMAGE_TAG) — persisting APP_TAG to .env"
+	@if grep -q '^APP_TAG=' .env; then sed -i 's|^APP_TAG=.*|APP_TAG=$(IMAGE_TAG)|' .env; else printf 'APP_TAG=%s\n' '$(IMAGE_TAG)' >> .env; fi
+	@chmod 600 .env 2>/dev/null || true
 	$(COMPOSE) up -d --force-recreate --remove-orphans
 endif
 

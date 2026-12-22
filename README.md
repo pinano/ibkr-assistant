@@ -28,7 +28,7 @@ The `docker-compose.yaml` includes labels to automatically expose the API:
 - **Port**: 8000
 - **TLS**: Enabled
 
-Ensure your external Traefik instance is connected to the `traefik` network defined in `docker-compose.yaml`.
+Ensure your external Traefik instance is connected to this stack's `${PROJECT_NAME}_app` Docker network (the network Traefik must join is created by `docker-compose.yaml` and referenced via `traefik.docker.network`).
 *   **Telegram Bot**:
     *   **Multi-User Security**: Configurable allow-list (`TELEGRAM_ALLOWED_IDS`) to support multiple admins.
     *   **Real-time Alerts**: Automatically notifies about significant balance changes in EUR, USD, GBP, CHF, and SEK.
@@ -115,7 +115,7 @@ The project uses a `Makefile` for lifecycle management:
 | `make start` | Sync `.env` with `.env.dist`, build images, and start services |
 | `make stop` | Stop and remove containers |
 | `make restart` | Restart the Docker stack (stop + start) |
-| `make rebuild` | Rebuild images from scratch and recreate all containers |
+| `make rebuild` | Rebuild images (using Docker cache; use `rebuild-clean` to bypass it) and recreate all containers |
 | `make logs` | Tail logs from all containers |
 | `make status` | Show container status |
 | `make db` | Open MariaDB console inside the database container |
@@ -270,7 +270,7 @@ You can run multiple independent instances on the same machine (e.g., for differ
 1.  Clone or copy the project into a new directory.
 2.  Run `make init`.
 3.  Set a unique `PROJECT_NAME` (e.g., `ib2`).
-4.  Set a unique `MARIADB_HOST_PORT` (e.g., `3307`) to avoid port conflicts.
+4.  Set a unique `PROJECT_ID` (e.g., `002`) — it derives the MariaDB host port `33${PROJECT_ID}` (e.g. `33002`) to avoid port conflicts.
 5.  Configure unique credentials.
 6.  Start with `make start`.
 

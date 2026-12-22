@@ -2,6 +2,7 @@
 .env
 .env.save
 .env.bak
+scripts/*.log
 
 # Data Directories
 flex_queries/*.xml

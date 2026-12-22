@@ -66,10 +66,10 @@ services:
       - "${DB_BIND_IP:-127.0.0.1}:33${PROJECT_ID}:3306"
     healthcheck:
       test: [ "CMD", "mariadb-admin", "ping", "-h", "localhost", "-u", "${DB_USER}", "--password=${DB_PASS}" ]
-      interval: 2s
-      timeout: 2s
-      retries: 10
-      start_period: 5s
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
     logging:
       driver: "json-file"
       options:
