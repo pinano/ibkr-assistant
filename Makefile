@@ -176,7 +176,7 @@ endif
 .PHONY: logdump
 logdump:
 	@mkdir -p logs
-	@stamp=$$(date +%Y%m%d-%H%M%S); for svc in api bot; do \
+	@stamp=$$(date +%Y%m%d-%H%M%S); for svc in ibkr-api ibkr-bot; do \
 		if [ -n "$$($(COMPOSE) ps -q $$svc 2>/dev/null)" ]; then \
 			$(COMPOSE) logs --no-color $$svc > "logs/$$svc-$$stamp.log" 2>&1 || true; \
 			echo "🗂  Saved $$svc logs to logs/$$svc-$$stamp.log"; \
