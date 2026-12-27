@@ -2,7 +2,7 @@ services:
 
   ibkr-gateway:
     # Upgraded to 10.50.1j (2026-12-17): $LEDGER- prefixed tags are handled in src/api/routes/account.py.
-    image: gnzsnz/ib-gateway:10.50.1j
+    image: gnzsnz/ib-gateway:10.53.1c
     restart: always
     container_name: ${PROJECT_NAME}-gateway
     deploy:

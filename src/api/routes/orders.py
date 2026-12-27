@@ -64,7 +64,7 @@ async def get_trades():
 
         commission_val = None
         if getattr(f, 'commissionReport', None) is not None and f.commissionReport.execId == f.execution.execId:
-            commission_val = float(f.commissionReport.commission)
+            commission_val = float(f.commissionReport.commissionAndFees)
 
         items.append(TradeItem(
             executionId=eid,

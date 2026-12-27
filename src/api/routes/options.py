@@ -532,7 +532,14 @@ async def get_option_greeks(
                 exchange=prefix_exchange or (qualified[0].exchange if qualified and qualified[0] else None),
                 currency=prefix_currency or (qualified[0].currency if qualified and qualified[0] else None)
             )
-            mkt_data_type = getattr(t, 'marketDataType', 1) if t else 1
+            # ib_async 3.x: marketDataType is None until IBKR reports it,
+            # then a MarketDataType enum. Coerce to the 1-4 int the
+            # formatter expects; default LIVE (2.x behavior).
+            _mdt = getattr(t, 'marketDataType', None) if t else None
+            try:
+                mkt_data_type = int(_mdt) if _mdt is not None else 1
+            except (TypeError, ValueError):
+                mkt_data_type = 1
             statuses = determine_market_statuses(
                 is_open=is_open_sym,
                 has_bid_ask=(bid is not None or ask is not None),
@@ -586,7 +593,14 @@ async def get_option_greeks(
                 exchange=prefix_exchange or (qualified[0].exchange if qualified and qualified[0] else None),
                 currency=prefix_currency or (qualified[0].currency if qualified and qualified[0] else None)
             )
-            mkt_data_type = getattr(t, 'marketDataType', 1) if t else 1
+            # ib_async 3.x: marketDataType is None until IBKR reports it,
+            # then a MarketDataType enum. Coerce to the 1-4 int the
+            # formatter expects; default LIVE (2.x behavior).
+            _mdt = getattr(t, 'marketDataType', None) if t else None
+            try:
+                mkt_data_type = int(_mdt) if _mdt is not None else 1
+            except (TypeError, ValueError):
+                mkt_data_type = 1
             statuses = determine_market_statuses(
                 is_open=is_open_sym,
                 has_bid_ask=(bid is not None or ask is not None),
