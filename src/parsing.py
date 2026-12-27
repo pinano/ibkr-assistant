@@ -669,3 +669,67 @@ def humanize_minutes(age_min: int) -> str:
     if age_min < 48 * 60:
         return f"≈{round(age_min / 60)}h"
     return f"≈{round(age_min / (24 * 60))}d"
+
+
+def format_delta_report(results):
+    """Build the fixed-width delta report lines shared by /delta and the
+    scheduled delta alerts.
+
+    Each result dict provides: delta (float | None), qty, underlying,
+    right_strike, expiry (YYYYMMDD), age (pre-formatted), intrinsic,
+    time_value, strike and — for /delta's ⚪/🟢 markers — 'high'
+    (defaults to True: every scheduled-alert row is above threshold).
+
+    Layout rules: the time value is left-aligned after the delta and the
+    age is right-aligned, so every age ends at the same column; values
+    that fill their column completely may touch ('t13.16≈46d'). Rows
+    without delta render a 4-char placeholder that keeps the tail
+    aligned. Mutates each dict with the computed 'tv_str', 'low_tv' and
+    'display_expiry' keys.
+    """
+    for r in results:
+        r['tv_str'] = ""
+        r['low_tv'] = False
+        if r['intrinsic'] is not None and r['time_value'] is not None:
+            r['tv_str'] = f"t{r['time_value']:.2f}"
+            if r['intrinsic'] > 0 and r['time_value'] <= (0.01 * r['strike']):
+                r['low_tv'] = True
+
+        display_expiry = r['expiry']
+        if len(display_expiry) == 8 and display_expiry.isdigit():
+            try:
+                dt = datetime.strptime(display_expiry, "%Y%m%d")
+                months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+                display_expiry = f"{dt.day:02d}{months[dt.month - 1]}{dt.year % 100:02d}"
+            except Exception:
+                pass
+        r['display_expiry'] = display_expiry
+
+    max_qty = max((len(f"{r['qty']:.0f}") for r in results), default=0)
+    max_und = max((len(r['underlying']) for r in results), default=0)
+    max_rs = max((len(r['right_strike']) for r in results), default=0)
+    max_exp = max((len(r['display_expiry']) for r in results), default=0)
+    max_tv = max((len(r['tv_str']) for r in results), default=0)
+    max_age = max((len(r['age']) for r in results), default=0)
+
+    lines = []
+    for r in results:
+        if r['delta'] is None:
+            delta_str = "  — "  # 4 chars: keeps the tail aligned with numeric rows
+            marker = "⚪"
+        else:
+            delta_str = f"{abs(r['delta']):.2f}"
+            marker = "⚠️" if r['low_tv'] else ("🔴" if r.get('high', True) else "🟢")
+
+        qty_str = f"{r['qty']:.0f}".rjust(max_qty)
+        und_padded = r['underlying'].ljust(max_und)
+        rs_padded = r['right_strike'].ljust(max_rs)
+        exp_padded = r['display_expiry'].ljust(max_exp)
+        tv_part = r['tv_str'].ljust(max_tv)
+        age_part = r['age'].rjust(max_age)
+
+        # Strip the inner content before wrapping: a trailing pad on a
+        # row without age/TV must not survive inside <code>...</code>.
+        inner = f"{qty_str} {und_padded} {rs_padded} {exp_padded}Δ{delta_str} {tv_part}{age_part}".rstrip()
+        lines.append(f"{marker}<code>{inner}</code>")
+    return lines

@@ -408,6 +408,15 @@ def setup_scheduler(scheduler: AsyncIOScheduler, monitor: Monitor):
         try:
             ah, am = map(int, time_str.split(":"))
             total = ah * 60 + am - 5
+            if total < 0:
+                # A pre-alert refresh just before midnight would land on the
+                # previous day, but the mon-fri weekday filter cannot express
+                # that shift. Skip it rather than run it ~24h late.
+                logger.warning(
+                    "Pre-alert refresh for %s wraps past midnight; not scheduled",
+                    time_str,
+                )
+                continue
             scheduler.add_job(
                 monitor.refresh_greeks_cache,
                 "cron",

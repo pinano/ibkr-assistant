@@ -20,13 +20,13 @@ def safe_float(val, default=0.0):
     IBKR can return empty or non-numeric strings for some tags while the
     account snapshot is still loading; plain float() would raise and turn
     the whole endpoint into an unhandled 500. Returns `default` for
-    None/NaN/garbage instead.
+    None/NaN/±inf/garbage instead.
     """
     try:
         result = float(val)
     except (TypeError, ValueError):
         return default
-    return default if math.isnan(result) else result
+    return result if math.isfinite(result) else default
 
 
 @router.get("/health")
@@ -149,8 +149,10 @@ async def get_positions():
     for p in client.positions():
         item = PositionItem(
             symbol=p.contract.localSymbol,
-            qty=p.position,
-            cost=p.avgCost,
+            # ib_async 3.x: position/avgCost are Decimal | None; safe_float
+            # absorbs the None that would otherwise fail pydantic validation.
+            qty=safe_float(p.position),
+            cost=safe_float(p.avgCost),
             secType=p.contract.secType,
             conId=p.contract.conId
         )

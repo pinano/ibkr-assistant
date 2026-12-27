@@ -22,7 +22,7 @@ from aiogram.filters import Command
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from src.config import settings
-from src.parsing import humanize_minutes
+from src.parsing import format_delta_report, humanize_minutes
 from src.bot.client import API_HEADERS, http_client_ctx
 from src.bot.rich import (
     cell,
@@ -355,7 +355,7 @@ async def cmd_options(m: types.Message):
                 underlying = opt.get('underlying', "??")
                 right = opt.get('right', "?")
                 strike_val = opt.get('strike', 0)
-                strike = f"{strike_val:.0f}" if float(strike_val).is_integer() else f"{strike_val}"
+                strike = f"{strike_val:.0f}" if float(strike_val or 0).is_integer() else f"{strike_val}"
 
                 label = f"{underlying} {right} {strike} {formatted_expiry}"
 
@@ -542,11 +542,11 @@ async def cmd_delta(m: types.Message):
                 if not con_id:
                     return None
 
-                underlying = opt.get('underlying', '??')
-                right = opt.get('right', '?')
-                strike = opt.get('strike', 0)
-                expiry = opt.get('expiry', '')
-                qty = opt.get('qty', 0)
+                underlying = opt.get('underlying') or '??'
+                right = opt.get('right') or '?'
+                strike = opt.get('strike') or 0.0
+                expiry = opt.get('expiry') or ''
+                qty = opt.get('qty') or 0
                 strike_fmt = f"{strike:.0f}" if strike == int(strike) else f"{strike}"
                 exp_fmt = expiry.replace("-", "")
 
@@ -660,59 +660,7 @@ async def cmd_delta(m: types.Message):
             if no_data_count:
                 header += f"⚪ <b>{no_data_count} without delta data</b>\n"
 
-            # Calculate TV strings and format expiry
-            for r in results:
-                r['tv_str'] = ""
-                r['low_tv'] = False
-                if r['intrinsic'] is not None and r['time_value'] is not None:
-                    tv_val = f"{r['time_value']:.2f}"
-                    r['tv_str'] = f"t{tv_val}"
-                    if r['intrinsic'] > 0 and r['time_value'] <= (0.01 * r['strike']):
-                        r['low_tv'] = True
-
-                display_expiry = r['expiry']
-                if len(display_expiry) == 8 and display_expiry.isdigit():
-                    try:
-                        dt = datetime.strptime(display_expiry, "%Y%m%d")
-                        months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-                        month_str = months[dt.month - 1]
-                        display_expiry = f"{dt.day:02d}{month_str}{dt.year % 100:02d}"
-                    except Exception:
-                        pass
-                r['display_expiry'] = display_expiry
-
-            max_qty = max(len(f"{r['qty']:.0f}") for r in results)
-            max_und = max(len(r['underlying']) for r in results)
-            max_rs = max(len(r['right_strike']) for r in results)
-            max_exp = max(len(r['display_expiry']) for r in results)
-            max_tv = max((len(r['tv_str']) for r in results), default=0)
-            max_age = max((len(r['age']) for r in results), default=0)
-            option_lines = []
-            for r in results:
-                if r['delta'] is None:
-                    delta_str = "  —  "
-                else:
-                    delta_str = f"{abs(r['delta']):.2f}"
-
-                if r['low_tv']:
-                    marker = "⚠️"
-                elif r['delta'] is None:
-                    marker = "⚪"
-                else:
-                    marker = "🔴" if r['high'] else "🟢"
-                qty_str = f"{r['qty']:.0f}".rjust(max_qty)
-                und_padded = r['underlying'].ljust(max_und)
-                rs_padded = r['right_strike'].ljust(max_rs)
-                exp_padded = r['display_expiry'].ljust(max_exp)
-                age = r['age']
-
-                # Fixed-width tail: TV left-aligned, age right-aligned, so
-                # every age ends at the same column. Values that fill their
-                # column completely may touch ('t13.16≈46d').
-                tv_part = r['tv_str'].ljust(max_tv)
-                age_part = age.rjust(max_age)
-                line = f"{marker}<code>{qty_str} {und_padded} {rs_padded} {exp_padded}Δ{delta_str} {tv_part}{age_part}</code>".rstrip()
-                option_lines.append(line)
+            option_lines = format_delta_report(results)
 
             options_text = "\n".join(option_lines)
             message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}  🟢 abs(Δ) ≤ {settings.DELTA_ALERT_THRESHOLD}  ⚪ no delta\n⚠️ low t = time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"

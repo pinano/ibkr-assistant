@@ -22,6 +22,7 @@ from src.parsing import (
     snap_is_valid,
     parse_osi_symbol,
     parse_european_symbol,
+    format_delta_report,
     calc_option_intrinsic,
     calc_option_extrinsic,
     calc_option_mid,
@@ -974,6 +975,103 @@ def test_resolve_colon_prefix_unknown_prefix_returns_input():
 
 def test_resolve_colon_prefix_no_colon():
     assert resolve_colon_prefix('AAPL') == ('AAPL', None, None)
+
+
+# ---------------------------------------------------------------------------
+# format_delta_report (shared /delta + scheduled-alert line builder)
+# ---------------------------------------------------------------------------
+
+def _delta_row(**overrides):
+    base = {
+        'delta': 0.92, 'qty': 3, 'underlying': 'SPX', 'right_strike': 'P7.5',
+        'expiry': '20290119', 'age': '≈46d', 'intrinsic': 100.0,
+        'time_value': 25.0, 'strike': 1900.0, 'high': True,
+    }
+    base.update(overrides)
+    return base
+
+
+def _inner(line):
+    """Strip the marker prefix and the <code> wrapper from a report line."""
+    body = line.split('<code>', 1)[1]
+    assert body.endswith('</code>')
+    return body[:-len('</code>')]
+
+
+class TestFormatDeltaReport:
+    def test_happy_path_markers_and_tail(self):
+        rows = [
+            _delta_row(),
+            _delta_row(qty=10, delta=0.5, age='2m', high=False),
+        ]
+        lines = format_delta_report(rows)
+        assert lines[0].startswith('🔴')
+        assert lines[1].startswith('🟢')
+        # Fixed-width tail: every age ends at the same column.
+        assert _inner(lines[0]).endswith('Δ0.92 t25.00≈46d')
+        assert _inner(lines[1]).endswith('Δ0.50 t25.00  2m')
+
+    def test_low_tv_at_exactly_one_percent_strike(self):
+        # time_value == 1% of strike -> boundary triggers the ⚠️ marker
+        line = format_delta_report([_delta_row(time_value=19.0)])[0]
+        assert line.startswith('⚠️')
+
+    def test_no_low_tv_just_above_boundary(self):
+        line = format_delta_report([_delta_row(time_value=19.01)])[0]
+        assert line.startswith('🔴')
+
+    def test_low_tv_requires_positive_intrinsic(self):
+        # Same 1% ratio but zero intrinsic -> plain marker
+        line = format_delta_report([_delta_row(intrinsic=0.0, time_value=19.0)])[0]
+        assert line.startswith('🔴')
+
+    def test_none_delta_row_placeholder_and_alignment(self):
+        rows = [_delta_row(delta=None, intrinsic=None, time_value=None),
+                _delta_row()]
+        lines = format_delta_report(rows)
+        assert lines[0].startswith('⚪')
+        # The 4-char placeholder keeps the numeric tail aligned: the ⚪ row's
+        # '  — ' fills the same 4 columns as '0.92'.
+        inner0, inner1 = _inner(lines[0]), _inner(lines[1])
+        assert 'Δ  — ' in inner0
+        assert len(inner0) == len(inner1)
+        assert inner0.endswith('≈46d')
+
+    def test_no_trailing_pad_inside_code(self):
+        # A row with no TV and no age must not keep trailing spaces inside
+        # <code>...</code> (the .rstrip() on the old full line never ran).
+        line = format_delta_report([_delta_row(delta=None, intrinsic=None,
+                                               time_value=None, age='')])[0]
+        assert _inner(line).endswith('—')
+
+    def test_all_none_delta_fallbacks(self):
+        rows = [_delta_row(delta=None, intrinsic=None, time_value=None,
+                           age='', qty=1)]
+        lines = format_delta_report(rows)
+        assert lines == ['⚪<code>1 SPX P7.5 19Jan29Δ  —</code>']
+
+    def test_expiry_formatting_and_passthrough(self):
+        rows = [_delta_row(), _delta_row(underlying='HMI', expiry='19701231'),
+                _delta_row(underlying='ODF', expiry='weekly')]
+        lines = format_delta_report(rows)
+        assert '19Jan29Δ' in _inner(lines[0])
+        assert '31Dec70Δ' in _inner(lines[1])
+        assert 'weekly Δ0.92' in _inner(lines[2])  # non-OSI expiry passes through
+        assert rows[0]['display_expiry'] == '19Jan29'
+
+    def test_qty_column_right_aligned(self):
+        rows = [_delta_row(qty=9), _delta_row(qty=10)]
+        lines = format_delta_report(rows)
+        assert _inner(lines[0]).startswith(' 9 SPX')
+        assert _inner(lines[1]).startswith('10 SPX')
+
+    def test_monitor_rows_default_high(self):
+        # Scheduled-alert rows carry no 'high' key: every row is above
+        # threshold by construction and must render as 🔴.
+        row = _delta_row()
+        del row['high']
+        line = format_delta_report([row])[0]
+        assert line.startswith('🔴')
 
 
 

@@ -6,11 +6,24 @@ from ib_async import ExecutionFilter
 
 from src.api.auth import verify_key
 from src.api.connection import get_ib
+from src.api.helpers import normalize_ib_time
 from src.models import OrderItem, TradeItem
 
 logger = logging.getLogger("ibkr-api")
 
 router = APIRouter()
+
+
+def _num(v, default=0.0):
+    """Coerce an ib_async 3.x trade field (Decimal | None) to float.
+
+    3.x returns Decimal — or None for unset values — where 2.x returned
+    plain floats; a bare float(None) would raise and 500 the endpoint.
+    """
+    try:
+        return float(v) if v is not None else default
+    except (TypeError, ValueError):
+        return default
 
 
 @router.get("/account/orders",
@@ -25,7 +38,7 @@ async def get_orders():
             orderId=t.order.orderId,
             symbol=t.contract.localSymbol or t.contract.symbol,
             action=t.order.action,
-            totalQuantity=float(t.order.totalQuantity),
+            totalQuantity=_num(t.order.totalQuantity),
             orderType=t.order.orderType,
             lmtPrice=t.order.lmtPrice if t.order.lmtPrice else None,
             auxPrice=t.order.auxPrice if t.order.auxPrice else None,
@@ -64,15 +77,15 @@ async def get_trades():
 
         commission_val = None
         if getattr(f, 'commissionReport', None) is not None and f.commissionReport.execId == f.execution.execId:
-            commission_val = float(f.commissionReport.commissionAndFees)
+            commission_val = _num(f.commissionReport.commissionAndFees, None)
 
         items.append(TradeItem(
             executionId=eid,
             symbol=f.contract.localSymbol or f.contract.symbol,
-            time=f.time,
+            time=normalize_ib_time(f.time),
             side=f.execution.side,
-            shares=float(f.execution.shares),
-            price=f.execution.price,
+            shares=_num(f.execution.shares),
+            price=_num(f.execution.price),
             orderId=f.execution.orderId,
             commission=commission_val
         ))

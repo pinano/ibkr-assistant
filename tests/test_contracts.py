@@ -11,11 +11,21 @@ Requires ib_async in the venv; skips gracefully when missing.
 """
 
 import asyncio
+import os
+import tempfile
 from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("ib_async")
+
+# src.api.contracts imports src.config / src.api.database, which require
+# API_KEY and DB_URL even when only pure qualification helpers are
+# exercised. Set them before that import chain (same pattern as
+# test_api_routes.py).
+os.environ.setdefault("API_KEY", "test-api-key-123")
+_TMPDIR = tempfile.mkdtemp(prefix="ibkr-contracts-tests-")
+os.environ.setdefault("DB_URL", f"sqlite:///{_TMPDIR}/test.db")
 
 from ib_async import Option  # noqa: E402
 
@@ -134,3 +144,41 @@ def test_stock_underlying_smart_first_without_hint():
     assert underlying.conId == 9
     # A single SMART attempt, no primaryExchange ever set.
     assert client.primary_exchanges == ['']
+
+
+class AlwaysRaisingClient:
+    """Every gateway call fails with the same exception, mirroring a
+    dropped socket or restarting gateway."""
+
+    def __init__(self, exc):
+        self.exc = exc
+
+    async def qualifyContractsAsync(self, contract):
+        raise self.exc
+
+    async def reqMatchingSymbolsAsync(self, symbol):
+        raise self.exc
+
+    async def reqContractDetailsAsync(self, contract):
+        raise self.exc
+
+
+def test_qualify_reraises_connection_error():
+    client = AlwaysRaisingClient(ConnectionError("socket down"))
+    with pytest.raises(ConnectionError):
+        asyncio.run(_qualify_option_contract(
+            client, 'RMS', '20270219', 1020, 'P', 'EUR', 'MONEP'))
+
+
+def test_qualify_reraises_timeout():
+    client = AlwaysRaisingClient(asyncio.TimeoutError())
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(_qualify_option_contract(
+            client, 'RMS', '20270219', 1020, 'P', 'EUR', 'MONEP'))
+
+
+def test_qualify_returns_none_on_plain_error():
+    client = AlwaysRaisingClient(ValueError("no security definition"))
+    result = asyncio.run(_qualify_option_contract(
+        client, 'RMS', '20270219', 1020, 'P', 'EUR', 'MONEP'))
+    assert result is None

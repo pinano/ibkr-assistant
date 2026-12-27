@@ -59,6 +59,23 @@ def normalize_cboe_last_trade_time(raw: str) -> Optional[str]:
         return raw
 
 
+def normalize_ib_time(dt):
+    """
+    Normalize an inbound ib_async timestamp to naive local time.
+
+    ib_async 3.x stamps gateway times that arrive without timezone info with
+    UTC and returns tz-aware datetimes, while the rest of the stack (DB
+    DateTime columns, age display in the bot) expects naive local time (TZ).
+    Convert and strip the offset; naive or non-datetime inputs pass through.
+    """
+    if not isinstance(dt, datetime) or dt.tzinfo is None:
+        return dt
+    try:
+        return dt.astimezone(ZoneInfo(settings.TZ)).replace(tzinfo=None)
+    except (ValueError, OverflowError):
+        return dt
+
+
 async def _fetch_cboe_greeks(ticker: str, expiry: str, strike: float, right: str):
     """
     Fetch Greeks from CBOE (delayed quotes).

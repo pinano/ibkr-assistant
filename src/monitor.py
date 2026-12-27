@@ -4,7 +4,7 @@ import httpx
 import datetime
 
 from src.config import settings
-from src.parsing import humanize_minutes, is_market_open_for_symbol, market_class_for_symbol
+from src.parsing import format_delta_report, humanize_minutes, is_market_open_for_symbol, market_class_for_symbol
 
 logger = logging.getLogger("ibkr-monitor")
 
@@ -229,54 +229,9 @@ class Monitor:
                 
                 logger.info(f"Global Delta Alert: {len(delta_alerts)} contract(s) above threshold")
 
-                # Calculate TV strings first to determine max_tv and contract/expiry details
-                for a in delta_alerts:
-                    a['tv_str'] = ""
-                    a['low_tv'] = False
-                    if a['intrinsic'] is not None and a['time_value'] is not None:
-                        tv_val = f"{a['time_value']:.2f}"
-                        a['tv_str'] = f"t{tv_val}"
-                        if a['intrinsic'] > 0 and a['time_value'] <= (0.01 * a['strike']):
-                            a['low_tv'] = True
-
-                    # Format expiry to DDMMMyy for consistent alignment (e.g. 19Jun26)
-                    display_expiry = a['expiry']
-                    if len(display_expiry) == 8 and display_expiry.isdigit():
-                        try:
-                            dt = datetime.datetime.strptime(display_expiry, "%Y%m%d")
-                            months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-                            month_str = months[dt.month - 1]
-                            display_expiry = f"{dt.day:02d}{month_str}{dt.year % 100:02d}"
-                        except Exception:
-                            pass
-                    a['display_expiry'] = display_expiry
-
-                max_qty = max(len(f"{a['qty']:.0f}") for a in delta_alerts)
-                max_und = max(len(a['underlying']) for a in delta_alerts)
-                max_rs = max(len(a['right_strike']) for a in delta_alerts)
-                max_exp = max(len(a['display_expiry']) for a in delta_alerts)
-                max_tv = max((len(a['tv_str']) for a in delta_alerts), default=0)
-                max_age = max((len(a['age']) for a in delta_alerts), default=0)
+                option_lines = format_delta_report(delta_alerts)
 
                 header = f"⚠️ <b>High Delta Warning — {len(delta_alerts)} Short Position(s)</b>\n"
-
-                option_lines = []
-                for a in delta_alerts:
-                    marker = "⚠️" if a['low_tv'] else "🔴"
-                    delta_str = f"{abs(a['delta']):.2f}"
-                    qty_str = f"{a['qty']:.0f}".rjust(max_qty)
-                    und_padded = a['underlying'].ljust(max_und)
-                    rs_padded = a['right_strike'].ljust(max_rs)
-                    exp_padded = a['display_expiry'].ljust(max_exp)
-                    age = a['age']
-
-                    # Fixed-width tail: TV left-aligned, age right-aligned, so
-                    # every age ends at the same column. Values that fill their
-                    # column completely may touch ('t13.16≈46d').
-                    tv_part = a['tv_str'].ljust(max_tv)
-                    age_part = age.rjust(max_age)
-                    line = f"{marker}<code>{qty_str} {und_padded} {rs_padded} {exp_padded}Δ{delta_str} {tv_part}{age_part}</code>".rstrip()
-                    option_lines.append(line)
 
                 options_text = "\n".join(option_lines)
                 message = f"{header}\n{options_text}\n\n🔴 abs(Δ) &gt; {settings.DELTA_ALERT_THRESHOLD}\n⚠️ low t = time value (≤ 1% strike)  ·  age = since last trade · ~ = since cache write · blank = no stamp"

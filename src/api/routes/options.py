@@ -19,6 +19,7 @@ from src.api.helpers import (
     _greeks_are_valid,
     _snap_is_valid,
     _is_market_open,
+    normalize_ib_time,
 )
 from src.parsing import (
     parse_osi_symbol,
@@ -431,7 +432,7 @@ async def get_option_greeks(
         t_vol = getattr(t, 'volume', None)
         t_oi = getattr(t, 'openInterest', None)
         t_last = getattr(t, 'last', None)
-        t_time = getattr(t, 'time', None) or getattr(t, 'lastTime', None)
+        t_time = normalize_ib_time(getattr(t, 'time', None) or getattr(t, 'lastTime', None))
 
         bid = clean_price(t.bid) if t else None
         bid_size = clean_size(t.bidSize) if (t and bid is not None) else None
@@ -494,12 +495,18 @@ async def get_option_greeks(
 
         if should_save:
             cid = qualified[0].conId
+            # Prefer the conId match: the cache-read path can serve a row
+            # stored under a different symbol convention, and matching by
+            # symbol alone would insert a duplicate row for the same contract.
             snap = db.query(OptionSnapshot).filter(
-                or_(
-                    OptionSnapshot.symbol == display_symbol,
-                    OptionSnapshot.symbol == f"{underlying} {expiry} {strike} {right}"
-                )
-            ).first()
+                OptionSnapshot.conId == cid).first() if cid else None
+            if snap is None:
+                snap = db.query(OptionSnapshot).filter(
+                    or_(
+                        OptionSnapshot.symbol == display_symbol,
+                        OptionSnapshot.symbol == f"{underlying} {expiry} {strike} {right}"
+                    )
+                ).first()
             if snap is None:
                 snap = OptionSnapshot(symbol=display_symbol)
                 db.add(snap)
@@ -558,12 +565,15 @@ async def get_option_greeks(
                 db.rollback()
                 try:
                     fresh_snap = db.query(OptionSnapshot).filter(
-                        or_(
-                            OptionSnapshot.symbol == display_symbol,
-                            OptionSnapshot.symbol == f"{underlying} {expiry} {strike} {right}"
-                        )
-                    ).first()
+                        OptionSnapshot.conId == cid).first() if cid else None
+                    if fresh_snap is None:
+                        fresh_snap = db.query(OptionSnapshot).filter(
+                            OptionSnapshot.symbol == display_symbol
+                        ).first()
                     if fresh_snap:
+                        fresh_snap.symbol = display_symbol
+                        fresh_snap.conId = cid
+                        fresh_snap.updated_at = datetime.now()
                         fresh_snap.delta = delta
                         fresh_snap.gamma = gamma
                         fresh_snap.theta = theta
@@ -572,6 +582,10 @@ async def get_option_greeks(
                         fresh_snap.underlying_price = und_price
                         if last_trade is not None:
                             fresh_snap.last_price = last_trade
+                            if t_time and hasattr(t_time, 'strftime'):
+                                fresh_snap.last_trade_date = t_time
+                        fresh_snap.volume = int(t_vol) if (t_vol is not None and not math.isnan(t_vol) and t_vol >= 0) else (fresh_snap.volume or 0)
+                        fresh_snap.open_interest = int(t_oi) if (t_oi is not None and not math.isnan(t_oi) and t_oi >= 0) else (fresh_snap.open_interest or 0)
                         if bid is not None:
                             fresh_snap.bid = bid
                             fresh_snap.bid_size = bid_size
@@ -581,7 +595,6 @@ async def get_option_greeks(
                         fresh_snap.market_data_status = statuses["market_data_status"]
                         fresh_snap.quote_status = statuses["quote_status"]
                         fresh_snap.greeks_status = statuses["greeks_status"]
-                        fresh_snap.updated_at = datetime.now()
                         db.commit()
                 except Exception as retry_err:
                     logger.warning(f"Retry commit failed for {display_symbol}: {retry_err}")
@@ -791,7 +804,7 @@ async def get_option_risk(symbol: str):
         t_vol = getattr(t, 'volume', None)
         t_oi = getattr(t, 'openInterest', None)
         t_last = getattr(t, 'last', None)
-        t_time = getattr(t, 'time', None) or getattr(t, 'lastTime', None)
+        t_time = normalize_ib_time(getattr(t, 'time', None) or getattr(t, 'lastTime', None))
 
         bid = clean_price(t.bid) if t else None
         bid_size = clean_size(t.bidSize) if (t and bid is not None) else None
@@ -994,8 +1007,10 @@ async def get_option_chain_quotes(
             await asyncio.sleep(0.1)
             t_und = client.ticker(underlying)
             if t_und:
+                # ib_async 3.x: marketPrice() returns None (not NaN) when no
+                # last price and no bid/ask midpoint is available yet.
                 m_price = t_und.marketPrice()
-                if not math.isnan(m_price) and m_price > 0:
+                if m_price is not None and not math.isnan(m_price) and m_price > 0:
                     underlying_price = m_price
                     break
                 if t_und.last is not None and not math.isnan(t_und.last) and t_und.last > 0:
@@ -1008,9 +1023,12 @@ async def get_option_chain_quotes(
                         and t_und.ask is not None and not math.isnan(t_und.ask) and t_und.ask > 0):
                     underlying_price = (t_und.bid + t_und.ask) * 0.5
                     break
-        client.cancelMktData(underlying)
     except Exception as e:
         logger.debug(f"Could not fetch underlying spot price for {underlying.symbol}: {e}")
+    finally:
+        # Always release the subscription, also on the early-exit error paths,
+        # otherwise it leaks on the gateway until the next restart.
+        client.cancelMktData(underlying)
 
     try:
         chains = await client.reqSecDefOptParamsAsync(
@@ -1126,6 +1144,10 @@ async def get_option_chain_quotes(
         for _ in range(25):
             await asyncio.sleep(0.1)
     finally:
+        # Grab the pooled tickers BEFORE cancelling: in ib_async 3.x
+        # cancelMktData unregisters the Ticker, so client.ticker() returns
+        # None afterwards and every quote below would be lost.
+        tickers = {c: client.ticker(c) for c in valid_contracts}
         for c in valid_contracts:
             client.cancelMktData(c)
 
@@ -1138,7 +1160,7 @@ async def get_option_chain_quotes(
     quotes_by_key = {}  # (strike, right) -> OptionQuoteItem
 
     for c in valid_contracts:
-        t = client.ticker(c)
+        t = tickers.get(c)
         r = c.right.upper()
         s = c.strike
 
@@ -1203,7 +1225,7 @@ async def get_option_chain_quotes(
         extrinsic = round(max(mid - intrinsic, 0.0), 2) if (mid is not None and intrinsic is not None) else None
 
         last_date_str = None
-        t_time = getattr(t, 'time', None) or getattr(t, 'lastTime', None)
+        t_time = normalize_ib_time(getattr(t, 'time', None) or getattr(t, 'lastTime', None))
         if t_time and hasattr(t_time, 'strftime') and last_trade is not None:
             last_date_str = t_time.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1267,7 +1289,7 @@ async def get_option_chain_quotes(
         exchange=selected_chain.exchange,
         currency=underlying.currency
     )
-    chain_status = "CLOSED" if not is_open_chain else ("DELAYED" if any(getattr(client.ticker(c), 'marketDataType', 1) == 3 for c in valid_contracts[:5]) else "LIVE")
+    chain_status = "CLOSED" if not is_open_chain else ("DELAYED" if any(getattr(tickers.get(c), 'marketDataType', 1) == 3 for c in valid_contracts[:5]) else "LIVE")
 
     return OptionChainQuotesResponse(
         symbol=underlying.symbol,

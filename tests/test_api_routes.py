@@ -13,6 +13,7 @@ the suite still runs (e.g. the twin ib2 checkout before its venv update).
 import os
 import tempfile
 from datetime import datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -253,6 +254,59 @@ def test_trades_dedup_by_execution_id(client, monkeypatch):
     trades = r.json()
     assert len(trades) == 2
     assert {t["executionId"] for t in trades} == {"0001", "0002"}
+
+
+def test_trades_decimal_fields_and_commission(client, monkeypatch):
+    # ib_async 3.x reports Decimal quantities/prices; commissionAndFees
+    # replaces the old commission field and must survive Decimal -> float.
+    fill = _fill("0003")
+    fill.execution.shares = Decimal("10")
+    fill.execution.price = Decimal("100.5")
+    fill.commissionReport = SimpleNamespace(execId="0003",
+                                            commissionAndFees=Decimal("1.25"))
+    fake = FakeIB()
+    fake.fill_list = [fill]
+    monkeypatch.setattr("src.api.routes.orders.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/account/trades", headers=AUTH)
+    assert r.status_code == 200
+    trade = r.json()[0]
+    assert trade["shares"] == 10.0
+    assert trade["price"] == 100.5
+    assert trade["commission"] == 1.25
+
+
+def test_trades_none_decimal_fields_do_not_500(client, monkeypatch):
+    # Unset 3.x fields arrive as None; the endpoint must degrade to 0.0
+    # instead of raising inside pydantic validation.
+    fill = _fill("0004")
+    fill.execution.shares = None
+    fill.execution.price = None
+    fill.commissionReport = SimpleNamespace(execId="0004",
+                                            commissionAndFees=None)
+    fake = FakeIB()
+    fake.fill_list = [fill]
+    monkeypatch.setattr("src.api.routes.orders.get_ib", _fake_get_ib(fake))
+
+    r = client.get("/account/trades", headers=AUTH)
+    assert r.status_code == 200
+    trade = r.json()[0]
+    assert trade["shares"] == 0.0
+    assert trade["price"] == 0.0
+    assert trade["commission"] is None
+
+
+def test_safe_float_rejects_nonfinite():
+    # 'Infinity' passes float() and isNaN misses it; a bare Infinity in the
+    # JSON body breaks strict clients, so safe_float must use isfinite.
+    from src.api.routes.account import safe_float
+    assert safe_float("Infinity") == 0.0
+    assert safe_float(float("inf")) == 0.0
+    assert safe_float(float("-inf")) == 0.0
+    assert safe_float("NaN") == 0.0
+    assert safe_float(None) == 0.0
+    assert safe_float(Decimal("1.25")) == 1.25
+    assert safe_float("-5") == -5.0
 
 
 def test_orders_empty(client, monkeypatch):

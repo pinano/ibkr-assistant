@@ -1,3 +1,5 @@
+import logging
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,11 +39,18 @@ class Settings(BaseSettings):
     def allowed_ids_list(self) -> list[int]:
         if not self.TELEGRAM_ALLOWED_IDS:
             return []
-        try:
-            return [int(x.strip())
-                    for x in self.TELEGRAM_ALLOWED_IDS.split(",") if x.strip()]
-        except ValueError:
-            return []
+        ids = []
+        for x in self.TELEGRAM_ALLOWED_IDS.split(","):
+            x = x.strip()
+            if not x:
+                continue
+            try:
+                ids.append(int(x))
+            except ValueError:
+                logging.getLogger(__name__).warning(
+                    "Ignoring invalid TELEGRAM_ALLOWED_IDS entry: %r", x
+                )
+        return ids
 
     @property
     def delta_alert_exclude_list(self) -> list[str]:
