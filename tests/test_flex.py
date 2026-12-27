@@ -1,6 +1,6 @@
 """
-Unit tests for src/flex.py date-override download helpers:
-- build_flex_params: SendRequest query-param construction (fd/td override)
+Unit tests for src/flex.py helpers:
+- download_flex: fd/td date-range override delegation (inline replica)
 - available_archives: local Flex Query archive listing
 
 These tests replicate the exact helper logic inline because src/flex.py
@@ -16,17 +16,18 @@ import pytest
 # Inline replicas of the pure helpers from src/flex.py
 # ---------------------------------------------------------------------------
 
-def build_flex_params(token, query_id, from_date=None, to_date=None):
-    """Build SendRequest query params, with optional fd/td date-range override.
+def download_flex_overrides(from_date=None, to_date=None):
+    """Inline replica of src/flex.py download_flex() argument mapping.
 
-    IBKR Flex Web Service v3: fd/td (YYYYMMDD) must be sent together and
-    override the date range defined in the query template.
+    The wrapper maps a complete from/to pair onto ibflex's native
+    ``fd``/``td`` keyword arguments and ignores incomplete pairs (the
+    Flex Web Service requires fd and td together).
     """
-    params = {"v": "3", "t": token, "q": str(query_id)}
+    kwargs = {}
     if from_date and to_date:
-        params["fd"] = from_date
-        params["td"] = to_date
-    return params
+        kwargs["fd"] = from_date
+        kwargs["td"] = to_date
+    return kwargs
 
 
 def available_archives(directory, limit=5):
@@ -45,38 +46,27 @@ def archive_path(dirname, local_date):
 
 
 # ---------------------------------------------------------------------------
-# build_flex_params tests
+# download_flex override-mapping tests
 # ---------------------------------------------------------------------------
 
-class TestBuildFlexParams:
-    """Tests for SendRequest param construction with fd/td override."""
+class TestDownloadFlexOverrides:
+    """Tests for the fd/td override mapping delegated to ibflex.download."""
 
-    def test_base_params_no_dates(self):
-        params = build_flex_params("tok", "123")
-        assert params == {"v": "3", "t": "tok", "q": "123"}
+    def test_no_dates_yields_no_overrides(self):
+        assert download_flex_overrides() == {}
 
-    def test_date_override_adds_fd_td(self):
-        params = build_flex_params("tok", "123", "20261221", "20261221")
-        assert params["fd"] == "20261221"
-        assert params["td"] == "20261221"
-        assert params["v"] == "3"
-        assert params["q"] == "123"
+    def test_date_override_maps_to_fd_td(self):
+        kwargs = download_flex_overrides("20261221", "20261221")
+        assert kwargs == {"fd": "20261221", "td": "20261221"}
 
     def test_single_date_adds_nothing(self):
         # fd and td must be sent together — a lone date adds no override
-        params = build_flex_params("tok", "123", "20261221", None)
-        assert "fd" not in params and "td" not in params
-        params = build_flex_params("tok", "123", None, "20261221")
-        assert "fd" not in params and "td" not in params
-
-    def test_query_id_coerced_to_str(self):
-        params = build_flex_params("tok", 123456)
-        assert params["q"] == "123456"
+        assert download_flex_overrides("20261221", None) == {}
+        assert download_flex_overrides(None, "20261221") == {}
 
     def test_range_override(self):
-        params = build_flex_params("tok", "123", "20260101", "20260131")
-        assert params["fd"] == "20260101"
-        assert params["td"] == "20260131"
+        kwargs = download_flex_overrides("20260101", "20260131")
+        assert kwargs == {"fd": "20260101", "td": "20260131"}
 
 
 # ---------------------------------------------------------------------------

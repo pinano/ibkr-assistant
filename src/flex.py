@@ -1,19 +1,13 @@
 # flex.py
 import os
 import ssl
-import time
 import smtplib
 import re
-import requests
 import xml.etree.ElementTree as ET
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from ibflex import client as ibflex_client
 from src.config import settings
-
-# Monkey patch deprecated legacy endpoints in ibflex library
-ibflex_client.REQUEST_URL = 'https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest'
-ibflex_client.STMT_URL = 'https://gdcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement'
 
 
 def sortchildrenby(parent, attr_1, attr_2=None):
@@ -114,47 +108,18 @@ def available_archives(directory, limit=5):
     return files[:limit]
 
 
-def build_flex_params(token, query_id, from_date=None, to_date=None):
-    """Build SendRequest query params, with optional fd/td date-range override.
-
-    IBKR Flex Web Service v3: fd/td (YYYYMMDD) must be sent together and
-    override the date range defined in the query template.
-    """
-    params = {"v": "3", "t": token, "q": str(query_id)}
-    if from_date and to_date:
-        params["fd"] = from_date
-        params["td"] = to_date
-    return params
-
-
 def download_flex(token, query_id, from_date=None, to_date=None):
-    """Two-step Flex Web Service download (SendRequest + GetStatement polling)
-    with an optional date-range override (fd/td, YYYYMMDD)."""
-    response = requests.get(
-        ibflex_client.REQUEST_URL,
-        params=build_flex_params(token, query_id, from_date, to_date),
-        headers={"user-agent": "Java"},
-        timeout=30,
-    )
-    stmt_access = ibflex_client.parse_stmt_response(response)
-    if isinstance(stmt_access, ibflex_client.StatementError):
-        raise ibflex_client.ResponseCodeError(
-            stmt_access.ErrorCode,
-            stmt_access.ErrorMessage,
-        )
+    """Download a Flex report, optionally overriding the date range.
 
-    # Poll GetStatement until the report is ready (5s / 10s backoff)
-    status = 0
-    while status is not True:
-        time.sleep(status)
-        response = requests.get(
-            stmt_access.Url or ibflex_client.STMT_URL,
-            params={"v": "3", "t": token, "q": stmt_access.ReferenceCode},
-            headers={"user-agent": "Java"},
-            timeout=30,
-        )
-        status = ibflex_client.check_statement_response(response)
-    return response.content
+    Delegates to ibflex's native two-step download (SendRequest +
+    GetStatement polling with HTTP retry and a polling cap). fd/td are
+    YYYYMMDD strings, sent together, overriding the query template.
+    """
+    kwargs = {}
+    if from_date and to_date:
+        kwargs["fd"] = from_date
+        kwargs["td"] = to_date
+    return ibflex_client.download(token, str(query_id), timeout=10, **kwargs)
 
 
 class FlexReporter:
